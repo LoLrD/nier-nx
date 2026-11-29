@@ -850,6 +850,26 @@ void SwitchInputDriver::DispatchMenuShortcuts(Slot& slot, uint64_t held) {
   }
 
   /*
+   * ZL+ZR+Minus opens the app's own menu, bound to F8.
+   */
+  constexpr uint64_t kAppMenu = HidNpadButton_ZL | HidNpadButton_ZR | HidNpadButton_Minus;
+  const uint64_t kBitAppMenu = uint64_t(1) << 9;
+  const bool app_menu_now = (held & kAppMenu) == kAppMenu;
+  const bool app_menu_before = (slot.menu_shortcuts & kBitAppMenu) != 0;
+  if (app_menu_now && !app_menu_before) {
+    auto press = [] {
+      rex::ui::KeyEvent keystroke(nullptr, rex::ui::VirtualKey::kF8, 1, false, false, false, false, false);
+      rex::ui::ProcessKeyEvent(keystroke);
+    };
+    rex::ui::Window* const window = window_ui_.load(std::memory_order_acquire);
+    if (!window || !window->app_context().CallInUIThread(press)) {
+      press();
+    }
+    REXLOG_INFO("menu shortcut: app menu");
+  }
+  slot.menu_shortcuts = app_menu_now ? (slot.menu_shortcuts | kBitAppMenu) : (slot.menu_shortcuts & ~kBitAppMenu);
+
+  /*
    * L+R+ZL starts the A/B test lap (switch_perf.cpp). It sends no key to the
    * game: it talks directly to the profiler. It is kept apart from the loop
    * above because that one translates buttons into keys and this is not a key.

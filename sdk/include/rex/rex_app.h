@@ -107,6 +107,9 @@ class ReXApp : public ui::WindowedApp, public ui::WindowListener, public ui::Win
   /// Called after ImGui drawer is created. Add custom dialogs here.
   virtual void OnCreateDialogs(ui::ImGuiDrawer* drawer) { (void)drawer; }
 
+  /// True while a dialog of the app itself is open, so the gamepad goes to it instead of the game.
+  virtual bool HasAppOverlay() const { return false; }
+
   /// Called before cleanup begins. Release custom resources here.
   virtual void OnShutdown() {}
 

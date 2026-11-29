@@ -28,6 +28,7 @@ set(NIER_SOURCES
     src/nier_switch_prompts.cpp
     src/nier_archive_patches.cpp
     src/nier_language.cpp
+    src/nier_menu.cpp
     src/language_patches.cpp
     src/cpk_toc.cpp
     src/read_patches.cpp

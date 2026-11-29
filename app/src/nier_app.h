@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -24,6 +25,7 @@
 #include <rex/memory.h>
 #include <rex/rex_app.h>
 #include <rex/system/interfaces/graphics.h>
+#include <rex/ui/keybinds.h>
 #include <rex/ui/presenter.h>
 #include <rex/runtime.h>
 
@@ -31,6 +33,7 @@
 #include "nier_fps_meter.h"
 #include "nier_input_driver.h"
 #include "nier_input_script.h"
+#include "nier_menu.h"
 #include "nier_packaged.h"
 #include "nier_pgo.h"
 #include "nier_archive_patches.h"
@@ -53,6 +56,8 @@ class NierApp : public rex::ReXApp {
   }
 
   void OnPreSetup(rex::RuntimeConfig& config) override {
+    nier::menu::ApplySaved(nier::packaged::Active() ? std::filesystem::current_path()
+                                                    : rex::filesystem::GetExecutableFolder());
     nier::InstallArchivePatches();
     if (REXCVAR_GET(nier_renderer) == "native") {
       config.graphics = nier::native::CreateNativeGraphicsSystem();
@@ -70,6 +75,18 @@ class NierApp : public rex::ReXApp {
       paths.game_data_root = extracted;
     }
   }
+
+  void OnCreateDialogs(rex::ui::ImGuiDrawer* drawer) override {
+    rex::ui::RegisterBind("bind_nier_menu", "F8", "Toggle the NieR settings menu", [this, drawer] {
+      if (nier::menu::Dialog* open = menu_.load(std::memory_order_acquire)) {
+        open->RequestClose();
+      } else {
+        new nier::menu::Dialog(drawer, menu_);
+      }
+    });
+  }
+
+  bool HasAppOverlay() const override { return menu_.load(std::memory_order_acquire) != nullptr; }
 
   void OnPostLoadXexImage() override {
     DumpImage();
@@ -229,4 +246,5 @@ class NierApp : public rex::ReXApp {
   NierFpsMeter fps_meter_;
   std::jthread control_thread_;
   std::jthread ab_thread_;
+  std::atomic<nier::menu::Dialog*> menu_{nullptr};
 };

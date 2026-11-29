@@ -16,6 +16,8 @@ from it yourself.
   needed and none is assumed anywhere in the code.
 - The scene is rendered at a reduced resolution and upscaled to 720p with FSR 1.
 - Button icons are redrawn for the Switch layout.
+- A settings menu over the game (ZL + ZR + Minus) changes the language, the scene resolution, FSR, dynamic
+  resolution and the character update distance (see [Settings menu](#settings-menu)).
 - A Russian language pack is included (see [lang/README.md](lang/README.md)).
 - Tested on a Switch OLED only.
 
@@ -117,6 +119,22 @@ Saves, caches and logs stay in `sdmc:/switch/nier-nx/`, the same folder the NRO 
 | `nier_language_dir` | Folder of a built language pack; empty keeps the original text |
 | `user_language` | Language of the game's own text: 1 English (default), 2 Japanese, 3 German, 4 French; needs a copy of the game that has that language. Put the line above the `[log.levels]` section |
 | `nier_npc_update_scale` | Distance scale for updating far-away characters; below 1.0 saves CPU time in villages |
+
+### Settings menu
+
+**ZL + ZR + Minus** opens a small menu over the game: Up / Down choose a row, Left / Right change it, **A** saves,
+**B** closes. While it is open the game does not see the controller.
+
+| Row | Choices |
+|---|---|
+| Language | English, Deutsch, Francais, Japanese, and Russian when a language pack is installed |
+| Scene resolution | 1280x720, 1024x576, 768x432, 640x360 (the default) |
+| FSR upscaling | On, Off |
+| Dynamic resolution | On, Off: lets the renderer drop one resolution step when the GPU falls behind |
+| Character distance | 100 % to 60 %: how far away characters are still updated; lower saves CPU time in villages |
+
+The choices are kept in `nier_menu.txt` next to `nier.toml` and win over it; delete the file to go back to
+`nier.toml`. FSR and the character distance change at once, the rest at the next start.
 
 ## Tests
 
