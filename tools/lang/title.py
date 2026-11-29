@@ -135,7 +135,7 @@ def layer_sizes(index: bytes, name: str, width: float, height: float) -> list:
 def decode_alpha(pixels: bytes, texture: dict) -> np.ndarray:
     raw = pixels[texture["data"]:texture["data"] + texture["bytes"]]
     rows = max(32, math.ceil(texture["height"] / 32) * 32)
-    top = 16 if texture["height"] < 16 else 0
+    top = 16 if texture["height"] <= 16 else 0
     image = xenos_dxt.decode(raw, texture["pitch"], rows, texture["kind"])
     return np.array(image.getchannel("A"))[top:top + texture["height"], :texture["width"]]
 
@@ -227,7 +227,7 @@ def render_group(index: bytearray, pixels: bytearray, group: dict, labels: dict)
                    baseline + (center + pad - height / 2) * draw.SCALE)
         coverage = ImageChops.lighter(coverage, draw.lettering(draw.TITLE_THIN, shifted, width, height))
     coverage = Image.blend(coverage, coverage.filter(ImageFilter.MaxFilter(3)), 0.5).resize((width, height), Image.LANCZOS)
-    top = 16 if height < 16 else 0
+    top = 16 if height <= 16 else 0
     image = draw.inked(group["ink"], thin["pitch"], coverage, (0, top), rows_for(height, top))
     write_texture(index, pixels, thin, image, width, height, top)
     move_sprite(index, rects[group["thin"]], width, height, anchored)
