@@ -123,3 +123,7 @@ code generator and runtime changes of masseffect-nx. The third-party sources are
   the first measured interval, or 1 FPS before any present), so its average and maximum FPS never show `inf`.
 - `src/system/achievement_manager.cpp`: achievement ID 0 is accepted like any other. NieR's first achievement (The
   Book of Legend) has ID 0, so the store dropped it and its unlock was ignored.
+- `src/system/kernel_state.cpp` (`LoadAchievementsData`): at each start the game's achievements (ID, gamerscore and
+  the name, description and locked text in each of its languages among English, German, French, Spanish and Italian)
+  are written from `default.xex`'s XDBF to `achievements/names.toml` beside the unlock file, only when they changed.
+  PortZone reads it to list the achievements by name.
