@@ -121,3 +121,5 @@ code generator and runtime changes of masseffect-nx. The third-party sources are
   skip the translator on a hit.
 - `src/ui/switch_saltynx.cpp`: no entry of the frame-time array the console overlay reads is ever zero (empty ones get
   the first measured interval, or 1 FPS before any present), so its average and maximum FPS never show `inf`.
+- `src/system/achievement_manager.cpp`: achievement ID 0 is accepted like any other. NieR's first achievement (The
+  Book of Legend) has ID 0, so the store dropped it and its unlock was ignored.
