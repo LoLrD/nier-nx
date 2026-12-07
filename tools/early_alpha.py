@@ -250,6 +250,8 @@ def width(n):
                 raise Unsupported('constructor')
             return CONSTRUCTORS[f]
         if f in COMPONENTWISE:
+            if not args:
+                raise Unsupported('call without arguments')
             return max(width(a) for a in args)
         return 4  # an unknown call (cube, dst, ...): opaque, never copied
     raise Unsupported('node ' + t)
