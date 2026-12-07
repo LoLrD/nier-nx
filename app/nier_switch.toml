@@ -11,8 +11,8 @@ frame_cap = "Off"
 # Language: 1 = English.
 user_language = 1
 
-# Face buttons by position, as on an Xbox pad (bottom = A). false = by letter.
-input_xbox_layout = true
+# Face buttons by letter: the Switch's A confirms. true = by position, as on an Xbox pad (bottom = A).
+input_xbox_layout = false
 
 # Single Joy-Cons are held sideways, one per player.
 input_joycon_sideways = true

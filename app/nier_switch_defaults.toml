@@ -11,6 +11,7 @@ banjo_shader_misses = ""
 log_level = "off"
 log_file_writer = false
 switch_software_keyboard = true
+input_xbox_layout = false
 banjo_show_profiler = false
 banjo_show_fps = false
 banjo_stall_watch_seconds = 0
