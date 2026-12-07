@@ -18911,10 +18911,10 @@ bool DrawStateLockedInner(const u8 *device_state, const DrawCall &call, const Re
     __builtin_prefetch(declaration);
   if (!vs || !declaration) {
     static uint32_t logged = 0;
+    ++g_dropped_draws[kDropShaderRecord];
     if (LogLimited(logged, 16)) {
       const u32 va = vs ? declaration_va : vs_va;
       const auto *words = GuestPtr<const be_u32>(va);
-      ++g_dropped_draws[kDropShaderRecord];
       RGPU_WARN("Draw dropped: {} {:08X} is not one the renderer knows (words {:08X} {:08X})",
                 vs ? "vertex declaration" : "vertex shader", va, words ? u32(words[0]) : 0,
                 words ? u32(words[1]) : 0);
