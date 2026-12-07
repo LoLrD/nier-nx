@@ -260,27 +260,3 @@ void Max_Acquired_Parts_Access_hook_3(PPCRegister& r11) {  // title update 3: r1
         r11.u32 = 255;
     }
 }
-
-// =============================================================================
-// banjo-nx: one tile instead of predicated tiling.
-//
-// sub_821F99C0 returns how many tiles the frame is drawn in, from the AA mode (0x82E0BC90 + 180) and the video
-// mode (+232); its 15 callers, sub_82246AF0's BeginTiling setup among them, size and place each tile from it.
-// With 2x MSAA a 1280x720 scene does not fit the Xbox 360's 10 MB of EDRAM, so the game splits it (two tiles,
-// each pass replayed per tile under SET_BIN_MASK/SELECT predication). Without MSAA (disable_msaa) colour + depth
-// take 7.4 MB and fit in one: returning 1 makes the engine draw the frame once, with no predication.
-// Off by default: the engine still places its post-process surfaces for two tiles, so with one tile the final
-// 1280x720 surface (EDRAM base 1440) runs past the end of the EDRAM and the bloom chain overwrites its top rows
-// (black/garbage bands at y < 184 and y >= 608 on the title screen, under the emulated GPU too).
-// =============================================================================
-REXCVAR_DEFINE_BOOL(single_tile, false, "Nuts&Bolts/Graphics",
-                    "Experimental: with disable_msaa, draw the frame as one tile instead of predicated tiling. "
-                    "Breaks the post-process EDRAM layout (bands at the top and bottom of the screen).");
-
-REX_EXTERN(__imp__sub_821F99C0);
-REX_HOOK_RAW(sub_821F99C0) {
-  __imp__sub_821F99C0(ctx, base);
-  if (REXCVAR_GET(single_tile) && REXCVAR_GET(disable_msaa) && ctx.r3.u32 > 1) {
-    ctx.r3.u64 = 1;
-  }
-}
