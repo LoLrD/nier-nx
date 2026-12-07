@@ -12683,6 +12683,44 @@ const VertexDeclarationRecord *DeviceDeclarationLocked(const GuestDevice &device
   return last;
 }
 
+constexpr u32 kGuestDeclarationCountOffset = 24;
+constexpr u32 kGuestDeclarationMaxElements = 64;
+
+const VertexDeclarationRecord *GuestDeclarationLocked(u32 declaration_va) {
+  static std::unordered_map<uint64_t, std::unique_ptr<VertexDeclarationRecord>> records;
+  static u32 last_va = 0;
+  static uint64_t last_hash = 0;
+  static const VertexDeclarationRecord *last = nullptr;
+  const auto *bytes = GuestPtr<const u8>(declaration_va);
+  if (!bytes)
+    return nullptr;
+  const auto *words = reinterpret_cast<const be_u32 *>(bytes);
+  if ((u32(words[0]) & d3d::kCommonTypeMask) != u32(d3d::ResourceType::VertexDeclaration))
+    return nullptr;
+  const u32 count = words[kGuestDeclarationCountOffset / 4];
+  if (!count || count > kGuestDeclarationMaxElements)
+    return nullptr;
+  const u8 *first = bytes + kDeclarationElementsOffset;
+  const uint64_t hash = XXH3_64bits(first, count * 12);
+  if (last && declaration_va == last_va && hash == last_hash)
+    return last;
+  auto &record = records[hash];
+  if (!record) {
+    record = std::make_unique<VertexDeclarationRecord>();
+    const auto *elements = reinterpret_cast<const GuestVertexElement *>(first);
+    record->elements.assign(elements, elements + count);
+    BuildDeclarationLayout(*record);
+    std::string text;
+    for (const GuestVertexElement &e : record->elements)
+      text += fmt::format(" s{}+{}:{:06X}:{}.{}", u32(e.Stream), u32(e.Offset), u32(e.Type), e.Usage, e.UsageIndex);
+    RGPU_INFO("[nier] guest declaration {:08X} ({:016X}): {} elements{}", declaration_va, hash, count, text);
+  }
+  last_va = declaration_va;
+  last_hash = hash;
+  last = record.get();
+  return last;
+}
+
 } // namespace
 
 // banjo-nx (2026-10-27, the user's shadow-caster culling): render/draw.h.
@@ -15012,6 +15050,8 @@ int FastDrawLocked(const u8 *device_state, const DrawCall &call, const ReplayCon
       declaration = g_last_declaration_va == declaration_va ? g_last_declaration : nullptr;
       if (!declaration && declaration_va == Video::GuestDevice() + kDeviceDeclarationOffset)
         declaration = DeviceDeclarationLocked(device);  // katamari-nx
+      if (!declaration)
+        declaration = GuestDeclarationLocked(declaration_va);
       if (S4ep2MergeShaderInputsOn()) [[unlikely]]  // S4ep2-XBLA-nx (s4ep2_merge_shader_inputs); as the whole way's
         declaration = DeclarationWithShaderInputsLocked(declaration, *vs);
     } else if (vs->bound_declaration) {
@@ -18844,6 +18884,8 @@ bool DrawStateLockedInner(const u8 *device_state, const DrawCall &call, const Re
     declaration = g_last_declaration_va == declaration_va ? g_last_declaration : nullptr;
     if (!declaration && declaration_va == Video::GuestDevice() + kDeviceDeclarationOffset)
       declaration = DeviceDeclarationLocked(device);  // katamari-nx
+    if (!declaration)
+      declaration = GuestDeclarationLocked(declaration_va);
     if (vs && S4ep2MergeShaderInputsOn()) [[unlikely]]  // S4ep2-XBLA-nx (s4ep2_merge_shader_inputs)
       declaration = DeclarationWithShaderInputsLocked(declaration, *vs);
   } else if (vs && vs->bound_declaration) {
