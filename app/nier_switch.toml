@@ -5,8 +5,8 @@
 # Fewer gives rougher edges and less GPU work.
 msaa_level = 1
 
-# Frame rate cap: "Off" (the game's own pace) or "30".
-frame_cap = "Off"
+# Frame rate cap: "30" (the default, as on the Xbox 360), "Game" (the game's own pace, up to 60) or "Off".
+frame_cap = "30"
 
 # Language: 1 = English.
 user_language = 1

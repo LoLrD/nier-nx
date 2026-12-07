@@ -12,6 +12,7 @@ log_level = "off"
 log_file_writer = false
 switch_software_keyboard = true
 input_xbox_layout = false
+frame_cap = "30"
 switch_thread_priorities = "@82115FA0=0x2B,@824B2A50=0x2B"
 banjo_show_profiler = false
 banjo_show_fps = false
