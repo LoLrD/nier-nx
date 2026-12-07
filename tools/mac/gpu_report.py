@@ -1,7 +1,7 @@
 import re
 import sys
 
-REPORT = re.compile(r"\[(\d\d:\d\d:\d\d)\.\d+\].*\[renut\] ([\d.]+) s: (\d+) game frames .*?GPU ([\d.]+) ms a frame \((\d+) frames\)")
+REPORT = re.compile(r"\[\d{4}-\d\d-\d\d (\d\d:\d\d:\d\d)\.\d+\].*\[renut\] ([\d.]+) s: (\d+) game frames .*?GPU ([\d.]+) ms a frame \((\d+) frames\)")
 
 
 def main(path: str) -> None:
