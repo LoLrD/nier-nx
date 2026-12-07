@@ -36,6 +36,8 @@ REXCVAR_DEFINE_BOOL(banjo_renut_callbacks_at_waits, true, "Banjo/Renut",
                     "off: only Renut's D3D hooks run them")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
+void NierAfterGuestCallback(u32 function, u32 context);
+
 namespace renut::gpu {
 
 namespace {
@@ -117,6 +119,7 @@ void RunReadyCallbacks() {
       continue;
     }
     rex::ppc::GuestToHostFunction<void>(function, callback.context);
+    NierAfterGuestCallback(callback.function, callback.context);
   }
   {
     std::lock_guard lock(g_mutex);

@@ -63,6 +63,7 @@ void BanjoTlbTestTick();
 namespace banjo::hot {
 void Report();  // app/src/cpu/banjo_hot_guest.cpp: at most once every 10 s
 }
+void NierResolutionReport();
 #include "me/masseffect/banjo_pmull_fingerprint.h"
 #include "me/me_platform_compat.h"  // RexSwitchPinCurrentThreadToCore and the priority helper (no-ops off the Switch)
 #include "renut_engine/gpu/backend/backend.h"
@@ -1546,6 +1547,7 @@ void StatsGameFrame() {
   // banjo-nx (2026-10-22): the native copies' report (app/src/cpu/banjo_hot_guest.cpp) comes with this one: without
   // a guard (direct dispatch) no hook calls it any more.
   banjo::hot::Report();
+  NierResolutionReport();
   const Stats::Half &t = g_stats.total;
   const uint64_t reused = g_shared_reused.exchange(0, std::memory_order_relaxed);
   const uint64_t uploaded = g_shared_uploaded.exchange(0, std::memory_order_relaxed);

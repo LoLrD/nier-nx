@@ -195,6 +195,8 @@ REXCVAR_DEFINE_BOOL(pacman_renut_double_buffer, false, "PacMan/Renderer",
                     "waits a whole one. Takes effect at start")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
+void NierNoteGpuFrame(double gpu_ms);
+
 namespace renut::gpu {
 
 bool PreshaderRcpWanted();  // port 532: render/draw.cpp (ssasr_gpu_preshader_rcp)
@@ -1265,6 +1267,7 @@ void CollectGpuTime(VideoState &s, uint32_t slot) {
   }
   frame_stats::OnGpuFrame(double(total) / 1e6);
   NoteGpuFrameForDynamicResolution(double(total) / 1e6);  // banjo-nx (2026-10-28, GPU block)
+  NierNoteGpuFrame(double(total) / 1e6);
 }
 
 } // namespace
