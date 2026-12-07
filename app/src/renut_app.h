@@ -90,8 +90,7 @@ public:
 
     static std::unique_ptr<rex::ui::WindowedApp> Create(
         rex::ui::WindowedAppContext& ctx) {
-        // katamari-nx: banjo-nx's name, so its config is renut.toml (the built-in config's build: OnConfigurePaths).
-        return std::unique_ptr<RenutApp>(new RenutApp(ctx, "renut", PPCImageConfig));
+        return std::unique_ptr<RenutApp>(new RenutApp(ctx, "nier", PPCImageConfig));
     }
 
     // katamari-nx (2026-11-02, sa2-nx's design): the Switch build's fixed settings, compiled in and applied before
