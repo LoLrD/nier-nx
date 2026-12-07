@@ -49,3 +49,30 @@
 ## Журнал хода
 
 - 07.12: ветка `ultimate` от дерева базы 5b725ac4 (69fda36), игра распакована из ISO, опись (`ultimate-rebase-plan.md`).
+- 07.12: Mac-инструменты из GTA (20 коммитов), генерация кода NieR на базе без ошибок. Раскладка устройства — XDK
+  2.0.9328 по ssasr-nx (та же сборка XDK: устройство 0x5F00, `Direct3D_CreateDevice` NieR `8257A250`). Списки горячих
+  функций Katamari очищены.
+- 07.12: хуки рендера на адресах NieR — 302 включены, 30 выключены. Как найдены:
+  - 222 хука состояний по таблицам NieR: render `0x8277ED60` (101 строка), sampler `0x8277F220` (20); их же нашёл
+    столбец значений по умолчанию из GTA;
+  - 61 по парам GTA V → NieR (`d3d_propagate` ssasr с GTA как эталоном: 1682 пары по форме и вызовам);
+  - 19 руками, по коду: Swap `8257AB38` (смещения 16768/16776/21740 как у ssasr), DrawVertices `82571508`,
+    DrawIndexedVertices `825718F8`, BeginVertices `82571070`, CBlocker_Check `82579D50`,
+    SynchronizeToPresentationInterval `8257A4B0` (у KijenP ошибочно `8257A708`; это та же функция, что хук темпа
+    кадров в `main`), ClearF `82587940` (форма GTA), Resolve `82585888` (962 инструкции, как у ssasr), LockResource
+    `82572BF8`, LockSurface `8256EEC8`, Lock2DSurface `8256EFA0` (формы `_unused` ssasr), D3DDevice_BlockOnFence
+    `82573828`, Acquire/ReleaseThreadOwnership `82579ED0`/`82579F10`, Release `82579E78`, Uninitialize `8257DBE8`,
+    AllocateInlineData `82573670`, GetRenderTarget `8256C890`, GetDepthStencilSurface `8256C8D8`, VB_Unlock `82572180`.
+  - Выключены (в NieR их нет): AddRef, GetDeviceCaps, Present, Clear (игра зовёт ClearF), тайлинг
+    (BeginTiling/EndTiling: полей тайлинга не трогает ни одна функция), DrawIndexedTessellatedVertices,
+    DrawVerticesUP, IndexBuffer (Create/Lock), ConstantBuffer_Unlock, Surface_LockRect/UnlockRect, Volume_LockBox,
+    Lock3DSurface, GetSurfaceLevel/GetCubeMapSurface/GetVolumeLevel, SetTexture_Inline, SetVS/PSConstantB.
+    XenonGpu_Initialize и SetScreenExtentQueryMode оставлены оригиналу, как в GTA.
+  - Ловушки: точное совпадение кода у коротких функций не доказательство. «LineTexture_LockRect» `8255BA50`
+    оказался обёрткой ядра, «BeginRingManual» `8252DCE0` — геттером игры с 16 вызовами. KijenP: из 288 хуков на
+    функции NieR попадают 27, его `state.cpp` от другой игры.
+- 07.12: данные NieR: XDK qword `0x8277F368`, VdGlobalDevice `0x82000594` (0x598 — Xam), полный вьюпорт
+  `0x82096B6C`, таблица форматов `0x82096BE0`, no-large-pages `0x85F4B77C` (XPhysicalAlloc `82562E88`), HiZ owner
+  `0x85F4B7D4`, GetCurrentThreadId `8255D138`, XMemFree `8255D118`. Переключатели memexport оставлены 0.
+- 07.12: убраны видеодекодер Katamari и хук тайлинга N&B (`sub_821F99C0` — начало функции NieR). Прочие хуки
+  Katamari вне рендера указывают не на функции NieR (`hook_collisions.py`: 161 «нет функции»).
