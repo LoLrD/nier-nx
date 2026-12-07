@@ -20469,6 +20469,15 @@ REXCVAR_DEFINE_BOOL(nier_resolve_level_readback, true, "NieR/GPU",
                     "target back to guest memory when its frame's GPU work is done, where the game's CPU reads it (the "
                     "exposure's luminance pyramid). false: kept on the host only")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(nier_resolve_level_host_skip, true, "NieR/GPU",
+                    "A colour resolve into a texture level other than 0 is not written into the host texture: no path "
+                    "here writes that level, the deko3d draw and the plain copy wrote it over level 0's top left "
+                    "(small copies of the scene stacked in the corner on the Switch). false: written as before")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+bool SkipLevelResolveOnHost(u32 level) {
+  static const bool on = REXCVAR_GET(nier_resolve_level_host_skip);
+  return on && level != 0;
+}
 struct LevelReadback {
   u32 guest_pa, offset, host_width, host_height, width, height, x, y, pitch, endian, level;
   plume::RenderFormat format;
@@ -25415,7 +25424,9 @@ static void ResolveTargetsLockedImpl(const u32 *targets, u32 flags, const ClearR
                       surface->width, surface->height, exp_bias, exp_scale,
                       grid_alias || biased_slot != kInvalidDescriptor ? "" : ": not drawable here, copied without it");
         }
-        if (fused_drawn) {
+        if (detail::SkipLevelResolveOnHost(dest_level)) {
+          dest->resolve_signature = 0;
+        } else if (fused_drawn) {
           // gears-nx (2026-11-20, gears_fused_fp10_resolve; port 507): 7e3 encoded straight into dest.
         } else if (grid_alias && DrawSampleGridResolveLocked(grid_alias, dest, rect, host_x, host_y, grid_x, 2u, exp_scale)) {
           static uint32_t logged = 0;
