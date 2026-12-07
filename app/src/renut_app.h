@@ -33,7 +33,7 @@
 #endif
 #include "cpu/banjo_enhancements.h"
 #if defined(KATAMARI_BUILTIN_CONFIG)
-#include "katamari_builtin_config.h"  // generated from app/katamari_switch_defaults.toml and katamari_switch.toml (CMake)
+#include "katamari_builtin_config.h"  // generated from app/nier_switch_defaults.toml and nier_switch.toml (CMake)
 #endif
 namespace katamari::stage_diag {
 void Start();  // src/cpu/katamari_stage_diag.cpp
@@ -94,7 +94,7 @@ public:
     }
 
     // katamari-nx (2026-11-02, sa2-nx's design): the Switch build's fixed settings, compiled in and applied before
-    // katamari.toml, which holds only the player's options (a key added there still overrides these: test runs).
+    // nier.toml, which holds only the player's options (a key added there still overrides these: test runs).
     std::string_view BuiltInConfig() const override {
 #if defined(KATAMARI_BUILTIN_CONFIG)
         return kKatamariBuiltInConfig;
@@ -102,7 +102,7 @@ public:
         return {};
 #endif
     }
-    // Without a katamari.toml next to the NRO, the player's default one is written there.
+    // Without a nier.toml next to the NRO, the player's default one is written there.
     std::string_view DefaultConfigFile() const override {
 #if defined(KATAMARI_BUILTIN_CONFIG)
         return kKatamariPlayerConfig;
@@ -354,12 +354,12 @@ public:
     }
 
     // A game_root folder next to the executable is used when no path was given.
-    // On the Switch that is sdmc:/switch/katamari-nx/game_root (the extracted disc).
+    // On the Switch that is sdmc:/switch/nier-nx-ultimate/game_root, else the main port's sdmc:/switch/nier-nx/game_root.
     void OnConfigurePaths(rex::PathConfig& paths) override {
 #if defined(KATAMARI_BUILTIN_CONFIG)
         // The player's settings file. Not renut.toml: the test builds' full one, left on an SD card, would override
         // every built-in setting.
-        paths.config_path = rex::filesystem::GetExecutableFolder() / "katamari.toml";
+        paths.config_path = rex::filesystem::GetExecutableFolder() / "nier.toml";
 #endif
         if (paths.game_data_root.empty()) {
             const auto folder = rex::filesystem::GetExecutableFolder();
@@ -369,6 +369,13 @@ public:
                 paths.game_data_root = extracted;
             }
         }
+#if REX_PLATFORM_SWITCH
+        if (paths.game_data_root.empty()) {
+            paths.game_data_root = "sdmc:/switch/nier-nx/game_root";
+        }
+        paths.user_data_root = rex::filesystem::GetExecutableFolder() / "user";
+        paths.cache_root = paths.user_data_root / "cache_renut";
+#endif
         // pgr4-nx (2026-12-04): the title update's data (UPDATE:\Pgr4TitleUpdate.bin, which PGR4 opens) in an "update"
         // folder next to the NRO / exe, as game_root, when no path was given (--update_data_root on the PC's tests).
         if (paths.update_data_root.empty()) {
