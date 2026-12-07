@@ -202,7 +202,7 @@ endif()
 # shader harvest): src/katamari_keys.cpp defines the keys of those files that the kept ones still read.
 # renut-ultimate (2026-11-20, port 193): the game's name in the build stamp (src/build_stamp.cpp) and the NRO's title. A
 # port sets its own here.
-set(RENUT_GAME_NAME "Beautiful Katamari")
+set(RENUT_GAME_NAME "NieR")
 
 # pokersmash-nx (2026-11-25): the number of bulk-copy shards, set here only. tools/localize_native.py reads this line
 # (one app/generated/hot/banjo_hot_bulk_<k>.inc per shard) and each shard k is compiled by src/cpu/banjo_hot_shard_<k>.cpp
@@ -289,6 +289,7 @@ list(APPEND RENUT_SOURCES icon/app.rc)
 else()
     add_executable(renut ${RENUT_SOURCES})
 endif()
+set_target_properties(renut PROPERTIES OUTPUT_NAME nier)
 
 # Port 193 (TFU-nx's): the build stamp header, rewritten on every build when its text changes (a custom target with no
 # output runs every time; the script leaves the header alone when the commit is the same).
