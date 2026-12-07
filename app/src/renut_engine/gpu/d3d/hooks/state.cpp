@@ -1126,3 +1126,19 @@ BANJO_RENUT_HOOK(sub_8256C4C0, GetSamplerStateHook<16>);  // D3DDevice_GetSample
 BANJO_RENUT_HOOK(sub_8256C518, GetSamplerStateHook<17>);  // D3DDevice_GetSamplerState_VGradientExpBias  // katamari-nx: N&B sub_82636D70, sampler state 17 getter (state tables, this game index 17)
 BANJO_RENUT_HOOK(sub_8256C570, GetSamplerStateHook<18>);  // D3DDevice_GetSamplerState_WhiteBorderColorW  // katamari-nx: N&B sub_82636DC8, sampler state 18 getter (state tables, this game index 18)
 BANJO_RENUT_HOOK(sub_8256C5D0, GetSamplerStateHook<19>);  // D3DDevice_GetSamplerState_PointBorderEnable  // katamari-nx: N&B sub_82636E28, sampler state 19 getter (state tables, this game index 19)
+
+namespace {
+void D3DDevice_GpuLoadShaderConstantF4Pointer_hook(u32 device_va, u32 pixel, u32 start, u32 count, u32 buffer_va,
+                                                   u32 offset) {
+  auto *device = GuestPtr<d3d::Device>(device_va);
+  const u32 data_va = u32(GuestPtr<const be_u32>(buffer_va)[6]) + offset * 16;
+  auto *registers = pixel ? device->m_Constants.PixelShaderF : device->m_Constants.VertexShaderF;
+  std::memcpy(registers[start], GuestPtr<const u8>(data_va), count * 16);
+  uint64_t mask = 0;
+  for (u32 group = start >> 2; group <= (start + count - 1) >> 2; ++group)
+    mask |= uint64_t(1) << (63 - group);
+  device->m_Pending[pixel ? 1 : 0] = uint64_t(device->m_Pending[pixel ? 1 : 0]) | mask;
+}
+}  // namespace
+
+BANJO_RENUT_HOOK(sub_8260C7D0, D3DDevice_GpuLoadShaderConstantF4Pointer_hook);
