@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+CONSOLE_ENV="${CONSOLE_ENV:-$ROOT/tools/mac/console.env}"
+[ -f "$CONSOLE_ENV" ] && source "$CONSOLE_ENV"
+: "${SWITCH_IP:?SWITCH_IP is not set: write it to tools/mac/console.env}"
+FTP_BASE="ftp://$SWITCH_IP:${FTP_PORT:-5000}"
+SD_DIR="${SD_DIR:-/switch/nier-nx-ultimate}"
+NRO="${NRO:-$ROOT/app/out/switch/renut.nro}"
+
+ftp() { curl -sS --retry 3 --retry-delay 3 --retry-all-errors --user "${FTP_USER:-anonymous}:${FTP_PASS:-}" "$@"; }
+put() { ftp --ftp-create-dirs -T "$1" "$FTP_BASE$SD_DIR/$2"; }
+names() { ftp "$FTP_BASE${2:-$SD_DIR}/${1:+$1/}" -l | tr -d '\r' | sed 's#.*/##'; }
+player_config() {
+  local tmp="$ROOT/out/console_toml"
+  mkdir -p "$tmp"
+  rm -f "$tmp/player.toml"
+  names 2> /dev/null | grep -qx nier.toml && ftp "$FTP_BASE$SD_DIR/nier.toml" -o "$tmp/player.toml"
+  python3 "$ROOT/tools/mac/toml_overlay.py" "$tmp/player.toml" "$ROOT/tools/mac/console/nier.toml" "$tmp/nier.toml"
+  put "$tmp/nier.toml" nier.toml
+}
+check() {
+  ftp --max-time 30 "$FTP_BASE/" -l > /dev/null \
+    || { echo "no connection to $SWITCH_IP (console off, other IP, or sys-ftpd not running)" >&2; exit 1; }
+}
+
+case "${1:-}" in
+  list)
+    check
+    echo "== $SD_DIR"; names "" "$SD_DIR" 2> /dev/null || true
+    echo "== /switch/nier-nx"; names "" /switch/nier-nx 2> /dev/null || true
+    ;;
+  deploy)
+    check
+    put "$NRO" nier-ultimate.nro
+    player_config
+    echo "uploaded to $SD_DIR: nier-ultimate.nro, nier.toml with the test keys"
+    ;;
+  config)
+    check
+    player_config
+    echo "uploaded to $SD_DIR: nier.toml with the test keys"
+    ;;
+  collect)
+    NAME="${2:?usage: console.sh collect NAME}"
+    RUN="$ROOT/out/console_runs/$NAME"
+    check
+    mkdir -p "$RUN"
+    ftp --max-time 300 "$FTP_BASE$SD_DIR/logs/nier.log" -o "$RUN/renut.log"
+    ftp "$FTP_BASE/" -Q "DELE $SD_DIR/logs/nier.log" -o /dev/null
+    for dir in /atmosphere/crash_reports /atmosphere/fatal_reports; do
+      ftp "$FTP_BASE$dir/" -l 2> /dev/null | tr -d '\r' | sed 's#.*/##' | grep -v '^\.*$' | sort > "$RUN/${dir##*/}.txt" || true
+    done
+    python3 "$ROOT/tools/mac/gpu_report.py" "$RUN/renut.log"
+    ;;
+  *)
+    echo "usage: console.sh list | deploy | config | collect NAME" >&2
+    exit 1
+    ;;
+esac

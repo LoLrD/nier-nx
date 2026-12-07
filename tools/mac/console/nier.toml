@@ -1,0 +1,4 @@
+log_level = "info"
+log_file_writer = true
+renut_gpu_profile = 10.0
+renut_gpu_profile_counters = true
