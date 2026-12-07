@@ -17,6 +17,10 @@ player_config() {
   mkdir -p "$tmp"
   rm -f "$tmp/player.toml"
   names 2> /dev/null | grep -qx nier.toml && ftp "$FTP_BASE$SD_DIR/nier.toml" -o "$tmp/player.toml"
+  if [ -n "${PLAYER:-}" ]; then
+    python3 "$ROOT/tools/mac/toml_overlay.py" "$tmp/player.toml" "$PLAYER" "$tmp/player_set.toml"
+    mv "$tmp/player_set.toml" "$tmp/player.toml"
+  fi
   python3 "$ROOT/tools/mac/toml_overlay.py" "$tmp/player.toml" "$ROOT/tools/mac/console/nier.toml" "$tmp/nier.toml"
   put "$tmp/nier.toml" nier.toml
 }
