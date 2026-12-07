@@ -47,12 +47,19 @@ case "${1:-}" in
     RUN="$ROOT/out/console_runs/$NAME"
     check
     mkdir -p "$RUN"
-    ftp --max-time 300 "$FTP_BASE$SD_DIR/logs/nier.log" -o "$RUN/renut.log"
-    ftp "$FTP_BASE/" -Q "DELE $SD_DIR/logs/nier.log" -o /dev/null
+    logs=$(names logs | grep '^nier.*\.log$' | sort || true)
+    [ -n "$logs" ] || { echo "no nier*.log in $SD_DIR/logs" >&2; exit 1; }
+    for log in $logs; do
+      ftp --max-time 300 "$FTP_BASE$SD_DIR/logs/$log" -o "$RUN/$log"
+      ftp "$FTP_BASE/" -Q "DELE $SD_DIR/logs/$log" -o /dev/null
+    done
     for dir in /atmosphere/crash_reports /atmosphere/fatal_reports; do
       ftp "$FTP_BASE$dir/" -l 2> /dev/null | tr -d '\r' | sed 's#.*/##' | grep -v '^\.*$' | sort > "$RUN/${dir##*/}.txt" || true
     done
-    python3 "$ROOT/tools/mac/gpu_report.py" "$RUN/renut.log"
+    for log in $logs; do
+      echo "== $log"
+      python3 "$ROOT/tools/mac/gpu_report.py" "$RUN/$log"
+    done
     ;;
   *)
     echo "usage: console.sh list | deploy | config | collect NAME" >&2
