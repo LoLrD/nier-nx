@@ -1,172 +1,157 @@
-# nier-nx
+<h1 align=center>renut_nx_ultimate_base</h1>
 
-An unofficial native port of **NieR** (Xbox 360, 2010) to the Nintendo Switch, made by static recompilation: the
-game's PowerPC code is translated to C++ ahead of time and built into a homebrew application, and the game's
-graphics commands are drawn by a renderer written for the Switch GPU. A macOS build exists as the development
-target.
+<p align=center>The Renut renderer for Nintendo Switch ports of Xbox 360 games, with every universal fix and optimisation of the ports so far in one place.</p>
 
-No game data and no game code are in this repository. You need your own disc dump, and you build the application
-from it yourself.
+Each Switch port of an Xbox 360 game here (Banjo-Kazooie: Nuts & Bolts, Kameo, Halo 3, Viva Piñata, Ridge Racer 6, Sonic &
+All-Stars Racing Transformed, Blur, Pac-Man CE DX, Bangai-O HD and the others) carries its own copy of
+[reNut](https://github.com/masterspike52/reNut)'s Direct3D-level renderer on deko3d, and each copy fixed things the others
+never met. This repository puts them together: [katamari-nx](https://github.com/ChanseyIsTheBest/katamari-nx) 1.0.1 with
+the universal fixes and optimisations of the other ports applied to it, port by port, each with its source, its tests and
+its switch. A new port starts from here instead of from one game's copy.
 
-## Status
+> [!NOTE]
+> As checked in, this builds **Beautiful Katamari**: the game layer (code generation manifest, hooks, keys, hand-written
+> functions) is katamari-nx's. The renderer, the shader translator, plume, the SDK and the tools are the shared part. You
+> need your own copy of a game to build anything; this repository holds no game files and no code generated from a game.
 
-- The whole game starts, plays, saves and loads; the "15 Nightmares" DLC is supported.
-- **30 frames per second at stock clocks** in handheld mode (CPU 1020 MHz, GPU 460.8 MHz, memory 1600 MHz, three
-  cores): villages, fights and the sealed-verse abilities with over a thousand draws per frame. No overclock is
-  needed and none is assumed anywhere in the code.
-- The scene is rendered at a reduced resolution and upscaled to 720p with FSR 1.
-- Button icons are redrawn for the Switch layout.
-- A settings menu over the game (ZL + ZR + Minus) changes the language, the scene resolution, FSR, dynamic
-  resolution and the character update distance (see [Settings menu](#settings-menu)).
-- A Russian language pack is included (see [lang/README.md](lang/README.md)).
-- Tested on a Switch OLED only.
+## What's in it
 
-### What has been tested
+Every fix, with its source port and commit, the evidence for it, how it was tested here and its switch, is in
+[docs/ultimate-fixes.md](docs/ultimate-fixes.md); [docs/changelog.md](docs/changelog.md) has one line per port. In short:
 
-Measured on the console, handheld mode, stock clocks, with the logs kept in `docs/performance.md`:
+<div align="center">
 
-| Tested | Result |
-|---|---|
-| The story from the prologue to the Aerie: the village, the Northern Plains, the Lost Shrine with its boss fight, the Aerie and the fight against Hook alongside Kainé | Played through with no softlock and no crash, clean audio in cutscenes. Measured over one two-hour session without a restart: 30 fps in 739 of 740 ten-second periods, 100 slow frames out of 232,641, memory use levels off after about 20 minutes |
-| Menus, saving and loading, the Russian language pack | Work |
+| Area | What the base has | From |
+| --- | --- | --- |
+| Clipping, geometry, depth | the user clip enable at every command list, the game's clip plane for every vertex shader, both cull bits, vertex kill only when every vertex is killed; strip restarts, export-only shaders, finite vertex floats, missing inputs; the game's depth bias, compressed depth decompressed before a read, the EDRAM depth restore; `invariant gl_Position` so depth-equal passes cover the same pixels | rr6-nx, kameo-nx, vivapinata-nx, keflings-nx, halo3-nx, sasrt-nx, dishonored-nx |
+| Textures, targets, resolves | the fetch constant over SetTexture's pointer, fetch signs, exponents and integer formats, volumes, DXT3A; Kameo's hand-overs, gamma targets, 16-bit fixed targets, one EDRAM view through another, resolves that keep their target, occlusion queries; the 7e3 clamp; zero-level textures watched until their data comes | rr6-nx, kameo-nx, halo3-nx, sasrt-nx, vivapinata-nx, blur-nx, dishonored-nx |
+| Command buffers, memexport | replays inheriting the running device, recorded shader binds, memexport in place, tiles run once for every predicated tile | halo3-nx, sasrt-nx, vivapinata-nx |
+| Shader translator and passes | each fetch's own filters and LOD bias, the cube op, tessellation, indexed literals, raw vertex fetch; the fetch spec, plain fetches, the shader rounds (GPU items with in-run A/B targets), early alpha kill, the vertex fetch types | vivapinata-nx, kameo-nx, sasrt-nx, banjo-nx, feedingfrenzy-nx, dishonored-nx |
+| Renderer speed | small captures, the stream cache, NEON delta masks, the texture memo, specialised pipelines, resolves skipped or copied, the render queue as a lock-free ring, dynamic resolution, SMAA | bangaio-nx, kameo-nx, sasrt-nx, vivapinata-nx, sa2-nx, dishonored-nx |
+| Generated code and machine copies | the post-codegen passes (flush-mode flow, single floats, vector forms, dcbz as DC ZVA, stack forwarding); machine copies of hot functions in place, with whole-program register liveness and a guard that compares them with the original | banjo-nx, sa2-nx, sasrt-nx, blur-nx, katamari-nx |
+| Memory, threads, audio, SDK | a memory governor, guest thread stacks pooled (8 MB each), the SDK in the Switch's LTO and PGO, event waits on an address, lock-free XMA kicks (off), the XMA frame cache, rumble, guest sign-in for players 2-4, the time asleep not reaching the game, multi-disc games, LZ4-packed game files | sasrt-nx, blur-nx, feedingfrenzy2-nx, mk9-nx, ds3-nx, LostOdysseyRecomp |
 
-That is roughly the first fifth of one playthrough (about 1 h 45 min of a 9.5-hour run of the first route).
+</div>
 
-Not tested yet: everything after the Aerie, starting with Seafront, the Junk Heap and the Forest of Myth (later
-areas and bosses may be heavier than anything above), the second half of the game, the later routes and endings,
-docked mode, and the DLC in play. Reports are welcome.
+Each fix keeps its source port's switch name. Nearly all are on by default; [docs/off-by-default.md](docs/off-by-default.md)
+lists the ones that are not and why (a fix one game needs that breaks another's picture, a faster form that is not exact,
+a speed-up the console measured as slower, a trial). Any of them can be set from a game's toml.
 
-Known issues: a short stutter the first time new shaders or pipelines are met (they are cached on the SD card
-after that) and short hitches while textures stream in. See [docs/performance.md](docs/performance.md) for the
-measurements behind all of this.
+## Defaults a new port settles
 
-## How it works
+- **SMAA is on** (`banjo_renut_smaa`) but runs only right after the draw whose pixel shader is listed in
+  `banjo_renut_smaa_after_ps`: until a game lists its own final composite (the last full-screen draw before the HUD), the
+  10 s log line says "SMAA ... 0 frames". `banjo_renut_diag_draw_log_s` logs a frame's draws to find it.
+- **MSAA is off** (`msaa_level` 1). A game's own sample count changes its picture: the port's decision.
+- **The keys of off-by-default.md section 1** fix one game's picture and break another's: a game turns one on only after
+  its own comparison shows the same fault.
+- **The machine copies' register liveness** relies on the 360 calling convention: check it on the game with
+  `tools/cc_entry_census.py` and `tools/cc_exit_census.py` ([docs/building.md](docs/building.md)).
+- **Guest thread stacks are 8 MB** (`switch_guest_stack_mb`); a game with deep recursion sets 16.
+- **Translator and pass changes** take effect when the game's shader package is made again; before a console
+  measurement, build its DKSH cache (`tools/deko3d_variant_cache.py`) so a first run does not compile while it draws.
 
-| Part | Where | What it does |
-|---|---|---|
-| Recompiled game | `app/generated` (not in git) | C++ made from `default.xex` by the ReXGlue SDK |
-| Application | `app/src` | Start-up, settings, hooks into the game, language and icon replacement |
-| Native renderer | `app/src/native` | Reads the game's Xbox 360 GPU command stream and draws it with Vulkan |
-| SDK | `sdk` | ReXGlue SDK with its Horizon layer: kernel, threads, audio, input, file systems |
-| Graphics driver | `mesa` | Scripts and a patch to build Mesa NVK for the Switch, linked into the application |
+## State
 
-The design documents are in [docs/](docs/README.md).
+> [!WARNING]
+> **The base itself (Beautiful Katamari) has not run on a real console.** Ridge Racer 6 has, on the base
+> (2026-11-08: [docs/ultimate-fixes.md](docs/ultimate-fixes.md), "Ridge Racer 6 on the console"), and most later
+> ports carry their source port's console measurements.
 
-## What you need
+- Every port builds for the Switch (the everyday NRO, a guard NRO and an LTO + PGO NRO) and for the PC.
+- Each was tested here with Beautiful Katamari: the PC verify (the CPU verify and the guard on every machine copy:
+  0 differences), Ryujinx runs, the shader difftests for the shader passes, as its row in ultimate-fixes.md says. Menus,
+  the hub and a new game through to the practice room run with no errors logged, and the Switch build's picture matches
+  the PC's.
+- Katamari does not record command buffers, use memexport, draw 7e3 targets or bind textures by fetch constant alone, so
+  the fixes for those are only build-tested here; their source ports tested them.
+- The PGO profile in `pgo/` is katamari-nx 1.0.0's (the hooked form, no SDK counts); `pgo-inplace/` (the in-place copies'
+  profile) is empty: a port trains its own.
 
-- The disc dump `Nier (USA, Europe) (En,Ja,Fr,De)` and, optionally, the DLC package. `app/game.lock` lists the
-  hashes the port is built against; other editions are refused.
-- A Switch that can run homebrew.
-- A build machine with Docker, CMake, Ninja, clang, Python 3 and 7-Zip. The scripts have been used on macOS on
-  Apple silicon only.
+## Starting a port from it
+
+[docs/porting-a-360-game-prompt.md](docs/porting-a-360-game-prompt.md) is the whole order of work, as a prompt for a
+coding-agent session. In short:
+
+1. Swap the game layer: `app/renut_manifest.toml` (the code generation config), the game's keys and fixes
+   (`app/src/katamari_*`, `app/src/cpu/hot`), its tomls (`app/katamari_switch*.toml`, `tools/make_katamari_tomls.py`,
+   `dist/switch/katamari-nx`) and its icon.
+2. Bind the D3D hooks to your game's own functions. They are bound to Katamari's addresses (XDK 2.0.5632); a game on
+   another XDK needs its own device layout ([docs/xdk-notes.md](docs/xdk-notes.md) has what ports at XDK 2.0.11164 met).
+   Some hook bodies wait for a game's own function ([docs/ultimate-fixes.md](docs/ultimate-fixes.md), "Needs the game's
+   own function address").
+3. Build as [docs/building.md](docs/building.md) describes: the PC build first (it runs the code generator and the
+   post-codegen steps, and builds the shader translator), then the shaders, then the NRO; then the tests.
+4. Settle the defaults above, then make its web installer from
+   [renut_nx_ultimate_installer](https://github.com/ChanseyIsTheBest/renut_nx_ultimate_installer).
 
 ## Build
 
-```bash
-tools/game/unpack_dumps.sh <game.7z> <dlc.zip>   # verifies and unpacks your dump into ~/work/nier-nx-data (NIER_DATA)
-tools/build_host.sh                              # builds the recompiler
-tools/codegen.sh                                 # translates default.xex into app/generated
-tools/build_mac.sh                               # optional: macOS build, run it with tools/mac/play_mac.sh
-mesa/build_mesa_docker.sh                        # builds the graphics driver, once
-tools/build_nro.sh                               # builds out/nx/nier-nx.nro
-```
+Windows, LLVM clang and the VS Build Tools for the PC build; devkitA64, libnx and deko3d from
+[devkitPro](https://devkitpro.org) for the Switch; Python; and your own copy of the game. The whole process is in
+[docs/building.md](docs/building.md).
 
-Add `CMAKE_EXTRA="-DNIER_PGO=use"` in front of the last command to build with the profile in [pgo/](pgo/README.md),
-recorded on the console; it takes roughly 15 to 20 % off the render thread. The Docker image is pinned to the
-devkitA64 release the port was measured with.
+<div align="center">
 
-## Install
+| Folder | Contents |
+| --- | --- |
+| `app/` | The game layer and the renderer (`app/src/renut_engine/gpu`), the shader translator (`app/thirdparty/reblue-XenosRecomp`), plume, the CMake project ([app/README.md](app/README.md)) |
+| `sdk/` | ReXGlue SDK with the Horizon layer and the code generator changes |
+| `tools/` | Code generation steps, build and test scripts, shader tools, the difftests (`tools/difftest`) |
+| `pgo/` | katamari-nx's PGO profile (counts of which code ran, no game code or data) |
+| `dist/` | The settings of the test builds |
+| `docs/` | The documentation (below; [docs/README.md](docs/README.md) is its index) |
+| `shaders/` | masseffect-nx's old shader tools, not used by Renut's build ([shaders/README.md](shaders/README.md)) |
 
-Copy to the SD card:
+</div>
 
-```
-sdmc:/switch/nier-nx/
-  nier-nx.nro      out/nx/nier-nx.nro
-  nier.toml        out/nx/nier.toml
-  game_root/       the unpacked disc (default.xex, media/, ...)
-  marketplace/     optional DLC
-```
+## Documentation
 
-Start it from the homebrew menu in application mode (hold R while starting any game), not from the album.
-`tools/console-test/deploy.sh` does the copying over FTP; see [docs/switch-setup.md](docs/switch-setup.md).
-
-### One installable NSP
-
-The same build can be installed as an application, with the game data inside it, so it starts from the HOME menu:
-
-```bash
-python3 -m pip install cryptography pillow
-python3 tools/build_nsp.py --keys /path/to/prod.keys --language out/lang/ru
-```
-
-The result is `out/nsp/nier-nx.nsp`, about 6.5 GB: the program, `game_root`, the DLC from `assets/marketplace` and,
-with `--language`, a built language pack. The icon is cut from the dashboard art on your own disc; `--icon` takes
-another picture. `prod.keys` is the key dump of your own console (Lockpick_RCM); only `header_key` and
-`key_area_key_application_00` are read from it, and nothing is stored. Install the NSP with DBI or another installer
-on a console with signature patches.
-
-Saves, caches and logs stay in `sdmc:/switch/nier-nx/`, the same folder the NRO uses, so both share one save. A
-`nier.toml` in that folder replaces the packaged settings. Neither the NSP nor the keys belong in the repository.
-
-## Settings
-
-`nier.toml` next to the NRO. The ones worth knowing:
-
-| Setting | Meaning |
-|---|---|
-| `nier_resolution_level` | Scene resolution: 0 full, 1 and 2 reduced (`nier_level1_scale`, `nier_level2_scale`) |
-| `nier_dynamic_resolution` | Lower the resolution level by itself when the GPU falls behind |
-| `nier_language_dir` | Folder of a built language pack; empty keeps the original text |
-| `user_language` | Language of the game's own text: 1 English (default), 2 Japanese, 3 German, 4 French; needs a copy of the game that has that language. Put the line above the `[log.levels]` section |
-| `nier_npc_update_scale` | Distance scale for updating far-away characters; below 1.0 saves CPU time in villages |
-
-### Settings menu
-
-**ZL + ZR + Minus** opens a small menu over the game: Up / Down choose a row, Left / Right change it, **A** saves,
-**B** closes. While it is open the game does not see the controller.
-
-| Row | Choices |
-|---|---|
-| Language | English, Deutsch, Francais, Japanese, and Russian when a language pack is installed |
-| Scene resolution | 1280x720, 1024x576, 768x432, 640x360 (the default) |
-| FSR upscaling | On, Off |
-| Dynamic resolution | On, Off: lets the renderer drop one resolution step when the GPU falls behind |
-| Character distance | 100 % to 60 %: how far away characters are still updated; lower saves CPU time in villages |
-
-The choices are kept in `nier_menu.txt` next to `nier.toml` and win over it; delete the file to go back to
-`nier.toml`. FSR and the character distance change at once, the rest at the next start.
-
-## Tests
-
-```bash
-python3 -m pytest tests -q
-```
+| Page | What it is |
+| --- | --- |
+| [docs/README.md](docs/README.md) | The index: where to start for each task, and what each page is |
+| [docs/building.md](docs/building.md) | Building, code generation, the shaders, the Switch builds, PGO, the installer, tests |
+| [docs/porting-a-360-game-prompt.md](docs/porting-a-360-game-prompt.md) | Starting a new port from the base: the order of work and the rules |
+| [docs/ultimate-fixes.md](docs/ultimate-fixes.md) | Every fix the base took, with its source, evidence, tests and switch |
+| [docs/changelog.md](docs/changelog.md) | One line per port |
+| [docs/off-by-default.md](docs/off-by-default.md) | The switches that are off by default, and why |
+| [docs/optimising-functions.md](docs/optimising-functions.md) | The hot-function method: machine copies and hand-written natives (Katamari's numbers) |
+| [docs/hand-and-machine-optimising-guide.md](docs/hand-and-machine-optimising-guide.md) | sasrt-nx's guide to the same, with its later tools |
+| [docs/sasrt-batch-cc2.md](docs/sasrt-batch-cc2.md) | The machine copies' register liveness and stack forwarding, and the calling-convention traps |
+| [docs/xdk-notes.md](docs/xdk-notes.md) | What ports at later XDKs met |
+| [docs/katamari-notes.md](docs/katamari-notes.md), [docs/codegen-crash-fixes.md](docs/codegen-crash-fixes.md) | katamari-nx's notes and crash fixes: the worked example |
+| [renut-nx's docs](https://github.com/ChanseyIsTheBest/renut-nx/tree/master/docs) | The method docs the base was built on: the renderer guide, the enhancements reference, deko3d, PGO and LTO |
 
 ## Credits
 
-This port stands on other people's work; the full list with licenses is in
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-
-- [ReXGlue SDK](https://github.com/rexglue/rexglue-sdk) by Tom Clay, with portions from Xenia
-- The Horizon layer of the SDK by [StevensND](https://github.com/StevensND)
-- [masseffect-nx](https://github.com/nebadasSwifty/masseffect-nx) by NebadasSwifty: the starting point for the
-  build scripts and the design of the native renderer
-- [XenosRecomp](https://github.com/hedge-dev/XenosRecomp) by hedge-dev
-- [mesa-switch](https://github.com/danfromtico/mesa-switch): Mesa NVK for Horizon
-- FidelityFX Super Resolution 1 by AMD
-
-## How it was made
-
-Most of the code, the tooling and the documentation were written with an AI coding assistant (Claude) under the
-author's direction: the author set the goals and constraints, ran every build on a real console and decided from
-the measurements what to keep. The Russian language pack is a machine translation checked against the Japanese
-text, with the key scenes proofread by hand. The performance numbers come from logs of real console runs.
+- **ChanseyIsTheBest** — the ports and this base.
+- **[Tom Clay](https://github.com/rexglue/rexglue-sdk)** — the ReXGlue SDK, built on the work of the
+  **[Xenia](https://xenia.jp)** team.
+- **reNut and [masterspike52](https://github.com/masterspike52/reNut)** — reNut's Direct3D-level renderer (reused with its
+  author's permission); reNut's own contributors are credited in [app/README.md](app/README.md).
+- **[StevensND](https://github.com/StevensND/nfsmw-nx)** — nfsmw-nx: the Switch layer of the SDK and much of the method.
+- **[nebadasSwifty](https://github.com/nebadasSwifty/masseffect-nx)** — masseffect-nx.
+- **[hedge-dev](https://github.com/hedge-dev/XenosRecomp)** — XenosRecomp, the Xenos shader translator.
+- **[plume](https://github.com/renderbag/plume)** (from UnleashedRecomp), **[deko3d](https://github.com/devkitPro/deko3d)**
+  and **[uam](https://github.com/devkitPro/uam)** by fincs, with SwitchWakerHD's uam patches.
+- **[devkitPro](https://devkitpro.org) and [switchbrew](https://github.com/switchbrew/libnx)** — devkitA64 and libnx.
+- **[KhronosGroup](https://github.com/KhronosGroup/SPIRV-Cross)** — SPIRV-Cross.
+- The ports whose fixes are here: [renut-nx](https://github.com/ChanseyIsTheBest/renut-nx),
+  [katamari-nx](https://github.com/ChanseyIsTheBest/katamari-nx), [kameo-nx](https://github.com/ChanseyIsTheBest/kameo-nx),
+  [bangaio-nx](https://github.com/ChanseyIsTheBest/bangaio-nx), [pacman-nx](https://github.com/ChanseyIsTheBest/pacman-nx),
+  [keflings-nx](https://github.com/ChanseyIsTheBest/keflings-nx), [sa2-nx](https://github.com/ChanseyIsTheBest/sa2-nx),
+  [futari-nx](https://github.com/ChanseyIsTheBest/futari-nx),
+  [feedingfrenzy-nx](https://github.com/ChanseyIsTheBest/feedingfrenzy-nx), the Halo 3, Viva Piñata, Ridge Racer 6, Sonic &
+  All-Stars Racing Transformed, Blur and Feeding Frenzy 2 ports, [dishonored-nx](https://github.com/cznn999/dishonored-nx)
+  (cznn999), mk9-nx (Thorhax), ds3-nx (VasilkovND) and LostOdysseyRecomp.
+- The other libraries listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Legal
 
-No affiliation with Square Enix, Cavia, Microsoft or Nintendo. "NieR" is a trademark of Square Enix. This
-repository contains no assets or program code from the original game; you must provide your own legally obtained
-copy. Running homebrew requires custom firmware, which is against Nintendo's terms of service and can get a
-console banned.
+No affiliation with Microsoft, Nintendo or any game's publisher. This repository contains no game files and no code
+generated from a game. Users must provide their own legally obtained copy, and everything made from it (`app/generated/`,
+the shaders) is made on their own computer. Running homebrew requires custom firmware, which violates Nintendo's ToS and can
+get a console banned — your call.
 
-Source code outside `sdk/` is under GPL-3.0 ([LICENSE](LICENSE)); the SDK is under BSD-3-Clause (`sdk/LICENSE`).
+Source code is provided under the GPL-3.0 License (see [LICENSE](LICENSE)), like the ports it builds on. The SDK keeps its
+BSD-3-Clause license (see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).

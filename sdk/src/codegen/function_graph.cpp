@@ -27,6 +27,7 @@
 #include <rex/memory/utils.h>
 
 #include "codegen_logging.h"
+#include "gapfill_index.h"  // port 555: CodegenPlainScans
 
 #include <dis-asm.h>
 #include <ppc.h>
@@ -385,7 +386,6 @@ std::string FunctionNode::emitCpp(const EmitContext& ctx) const {
   // --- First pass: collect labels from all blocks ---
   std::unordered_set<size_t> labels;
   labels.reserve(64);
-  std::unordered_set<size_t> loopHeads;
 
   for (const auto& block : blocks()) {
     auto* blockData = reinterpret_cast<const uint32_t*>(ctx.binary.translate(block.base));
@@ -397,22 +397,17 @@ std::string FunctionNode::emitCpp(const EmitContext& ctx) const {
           load_and_swap<uint32_t>((const uint8_t*)blockData + addr - block.base);
       if (!PPC_BL(instruction)) {
         const size_t op = PPC_OP(instruction);
-        if (op == PPC_OP_B || op == PPC_OP_BC) {
-          const size_t target = addr + (op == PPC_OP_B ? PPC_BI(instruction) : PPC_BD(instruction));
-          labels.emplace(target);
-          if (target <= addr)
-            loopHeads.emplace(target);
-        }
+        if (op == PPC_OP_B)
+          labels.emplace(addr + PPC_BI(instruction));
+        else if (op == PPC_OP_BC)
+          labels.emplace(addr + PPC_BD(instruction));
       }
 
       // Labels from config switch tables
       auto stIt = ctx.config.switchTables.find(static_cast<uint32_t>(addr));
       if (stIt != ctx.config.switchTables.end()) {
-        for (auto label : stIt->second.targets) {
+        for (auto label : stIt->second.targets)
           labels.emplace(label);
-          if (label <= addr)
-            loopHeads.emplace(label);
-        }
       }
 
       // Labels and extern declarations from mid-asm hooks
@@ -517,8 +512,6 @@ std::string FunctionNode::emitCpp(const EmitContext& ctx) const {
       // Only emit each label once
       if (labels.find(blockBase) != labels.end() && emittedLabels.insert(blockBase).second) {
         emit_println(body, "loc_{:X}:", blockBase);
-        if (loopHeads.contains(blockBase))
-          emit_println(body, "\tREX_LOOP_BARRIER();");
         csrState = CSRState::Unknown;
       }
 
@@ -590,6 +583,7 @@ std::string FunctionNode::emitCpp(const EmitContext& ctx) const {
         int id = insn.opcode->id;
         BuilderContext builderCtx{body,           ctx,      *this,   insn, blockBase, data,
                                   localVariables, csrState, activeJt};
+        builderCtx.labels = &labels;
 
         if (hasHookBefore) {
           builderCtx.emit_mid_asm_hook();
@@ -645,6 +639,39 @@ std::string FunctionNode::emitCpp(const EmitContext& ctx) const {
     emit_println(body, "}}\n");
   }
 
+  // --- setjmp sites: copy every C++-local register into env, and back after a longjmp ---
+  if (localVariables.env) {
+    std::string save, restore;
+    auto add = [&](const std::string& reg) {
+      save += fmt::format("env.{0} = {0}; ", reg);
+      restore += fmt::format("{0} = env.{0}; ", reg);
+    };
+    if (localVariables.ctr)
+      add("ctr");
+    if (localVariables.xer)
+      add("xer");
+    if (localVariables.reserved)
+      add("reserved");
+    for (size_t i = 0; i < 8; i++)
+      if (localVariables.cr[i])
+        add(fmt::format("cr{}", i));
+    for (size_t i = 0; i < 32; i++)
+      if (localVariables.r[i])
+        add(fmt::format("r{}", i));
+    for (size_t i = 0; i < 32; i++)
+      if (localVariables.f[i])
+        add(fmt::format("f{}", i));
+    for (size_t i = 0; i < 128; i++)
+      if (localVariables.v[i])
+        add(fmt::format("v{}", i));
+    auto replaceAll = [&](std::string_view marker, const std::string& with) {
+      for (size_t at = body.find(marker); at != std::string::npos; at = body.find(marker, at + with.size()))
+        body.replace(at, marker.size(), with);
+    };
+    replaceAll(kSetjmpSaveLocalsMarker, save);
+    replaceAll(kSetjmpRestoreLocalsMarker, restore);
+  }
+
   // --- Emit local variable declarations, then body ---
   if (localVariables.ctr)
     emit_println(out, "\tPPCRegister ctr{{}};");
@@ -677,6 +704,10 @@ std::string FunctionNode::emitCpp(const EmitContext& ctx) const {
     emit_println(out, "\tPPCContext env{{}};");
   if (localVariables.temp)
     emit_println(out, "\tPPCRegister temp{{}};");
+  for (size_t i = 0; i < 32; i++) {
+    if (localVariables.f_bits[i])
+      emit_println(out, "\tPPCRegister fb{}{{}};", i);
+  }
   if (localVariables.v_temp)
     emit_println(out, "\tPPCVRegister vTemp{{}};");
   if (localVariables.ea)
@@ -970,6 +1001,7 @@ void FunctionGraph::addUnresolvedJumpToFunction(uint32_t entry, uint32_t site, u
   }
 
   // Not resolvable yet - add as unresolved
+  unresolvedCallersByTarget_[target].push_back(entry);
   node->addUnresolvedJump(site, target, isCall, conditional);
   REXCODEGEN_TRACE("FunctionGraph: added unresolved {} 0x{:08X}->0x{:08X} to function 0x{:08X}",
                    isCall ? "call" : "jump", site, target, entry);
@@ -1258,9 +1290,12 @@ bool FunctionGraph::isMergeableEntryPoint(uint32_t addr) const {
 }
 
 TargetKind FunctionGraph::classifyTarget(uint32_t target, uint32_t callerAddr,
-                                         bool isCallInstruction) const {
+                                         bool isCallInstruction, const FunctionNode* owner) const {
   // Find the caller's function
-  const FunctionNode* callerFn = getFunctionContaining(callerAddr);
+  // Port 555 (watchdogs-nx): the function being emitted when the builder gives it (an address inside overlapping
+  // functions found whichever the map gave first); REXGLUE_CODEGEN_PLAIN_SCANS=1, the lookup by address as before.
+  const FunctionNode* callerFn =
+      owner && !detail::CodegenPlainScans() ? owner : getFunctionContaining(callerAddr);
 
   // Case 1: Target is an import - always a call/tail-call
   if (isImport(target)) {
@@ -1292,11 +1327,29 @@ TargetKind FunctionGraph::classifyTarget(uint32_t target, uint32_t callerAddr,
 }
 
 void FunctionGraph::notifyFunctionAdded(FunctionNode* newFunction) {
-  for (auto& [base, node] : functions_) {
-    if (node.get() != newFunction && node->isPending()) {
+  // Port 555 (watchdogs-nx): FunctionNode::tryResolveAgainst resolves only jumps whose target is the new function's
+  // base, and every unresolved jump is added through addUnresolvedJumpToFunction, which indexes its function by that
+  // target: so only those functions are tried (the same result as sweeping every pending function). Entries are
+  // addresses, not pointers (a function can be replaced or removed). REXGLUE_CODEGEN_PLAIN_SCANS=1: the sweep.
+  if (detail::CodegenPlainScans()) {
+    for (auto& [base, node] : functions_) {
+      if (node.get() != newFunction && node->isPending()) {
+        node->tryResolveAgainst(newFunction);
+      }
+    }
+    unresolvedCallersByTarget_.erase(newFunction->base());
+    return;
+  }
+  auto waiting = unresolvedCallersByTarget_.find(newFunction->base());
+  if (waiting == unresolvedCallersByTarget_.end())
+    return;
+  for (uint32_t caller : waiting->second) {
+    auto* node = getFunction(caller);
+    if (node && node != newFunction && node->isPending()) {
       node->tryResolveAgainst(newFunction);
     }
   }
+  unresolvedCallersByTarget_.erase(waiting);
 }
 
 }  // namespace rex::codegen

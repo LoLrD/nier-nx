@@ -499,10 +499,10 @@ void SpirvShaderTranslator::StartTranslation() {
     var_main_vfetch_address_ =
         builder_->createVariable(spv::NoPrecision, spv::StorageClassFunction, type_int_,
                                  "xe_var_vfetch_address", const_int_0_);
+    var_main_tfetch_lod_ =
     var_main_vfetch_bound_ =
         builder_->createVariable(spv::NoPrecision, spv::StorageClassFunction, type_int_,
                                  "xe_var_vfetch_bound", const_int_0_);
-    var_main_tfetch_lod_ =
         builder_->createVariable(spv::NoPrecision, spv::StorageClassFunction, type_float_,
                                  "xe_var_tfetch_lod", const_float_0_);
     var_main_tfetch_gradients_h_ =
@@ -3218,11 +3218,6 @@ void SpirvShaderTranslator::StartFragmentShaderInMain() {
           spv::OpFMul, type_float_, param_gen_x,
           builder_->makeFloatConstant(1.0f / float(draw_resolution_scale_x_)));
     }
-    if (modification.pixel.position_shift) {
-      param_gen_x = builder_->createNoContractionBinOp(
-          spv::OpFMul, type_float_, param_gen_x,
-          builder_->makeFloatConstant(float(1u << modification.pixel.position_shift)));
-    }
     param_gen_x = builder_->createUnaryBuiltinCall(type_float_, ext_inst_glsl_std_450_,
                                                    GLSLstd450FAbs, param_gen_x);
     if (!modification.pixel.param_gen_point) {
@@ -3258,11 +3253,6 @@ void SpirvShaderTranslator::StartFragmentShaderInMain() {
       param_gen_y = builder_->createNoContractionBinOp(
           spv::OpFMul, type_float_, param_gen_y,
           builder_->makeFloatConstant(1.0f / float(draw_resolution_scale_y_)));
-    }
-    if (modification.pixel.position_shift) {
-      param_gen_y = builder_->createNoContractionBinOp(
-          spv::OpFMul, type_float_, param_gen_y,
-          builder_->makeFloatConstant(float(1u << modification.pixel.position_shift)));
     }
     param_gen_y = builder_->createUnaryBuiltinCall(type_float_, ext_inst_glsl_std_450_,
                                                    GLSLstd450FAbs, param_gen_y);

@@ -289,6 +289,11 @@ struct X_KTHREAD {
 };
 static_assert_size(X_KTHREAD, 0xAB0);
 
+// culdcept-nx (2026-11-19): a function every game thread runs as it enters a kernel wait or a sleep (XObject::Wait,
+// SignalAndWait, WaitMultiple, XThread::Delay); nullptr = none. Renut sets it to run the GPU callbacks the render
+// thread has reached (xthread.cpp, ApplyGuestCoreLayoutAtWait).
+void SetGuestWaitHook(void (*hook)());
+
 class XThread : public XObject {
  public:
   static const XObject::Type kObjectType = XObject::Type::Thread;
@@ -323,6 +328,10 @@ class XThread : public XObject {
 
   static uint32_t GetLastError();
   static void SetLastError(uint32_t error_code);
+
+  // pokersmash-nx (kernel_main_thread_cpu0): takes the round-robin's next processor number (the one a thread created
+  // without a processor mask gets) and drops it.
+  static void SkipFakeCpuNumber();
 
   const CreationParams* creation_params() const { return &creation_params_; }
   uint32_t tls_ptr() const { return tls_static_address_; }

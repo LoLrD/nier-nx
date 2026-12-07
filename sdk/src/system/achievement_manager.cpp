@@ -32,6 +32,11 @@ uint64_t AchievementManager::CurrentFileTime() {
 }
 
 bool AchievementManager::RegisterAchievement(AchievementInfo info) {
+  if (info.id == 0) {
+    REXSYS_WARN("Achievement store: refusing achievement with ID 0");
+    return false;
+  }
+
   std::lock_guard lock(mutex_);
   auto existing =
       std::find_if(achievements_.begin(), achievements_.end(),
@@ -54,6 +59,10 @@ void AchievementManager::ReplaceAchievements(std::vector<AchievementInfo> achiev
   std::lock_guard lock(mutex_);
   achievements_.clear();
   for (auto& achievement : achievements) {
+    if (achievement.id == 0) {
+      REXSYS_WARN("Achievement store: refusing achievement with ID 0");
+      continue;
+    }
     auto existing =
         std::find_if(achievements_.begin(), achievements_.end(),
                      [&](const AchievementInfo& current) { return current.id == achievement.id; });

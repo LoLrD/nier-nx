@@ -93,6 +93,7 @@ extern "C" bool RexSwitchSehHandleFault(ThreadExceptionDump* ctx);
 extern "C" void RexSwitchPerfCount(unsigned id);
 // rexglue log folder, ending in '/' (switch_crash_hooks.c).
 extern "C" const char* RexSwitchLogDir(void);
+extern "C" size_t RexLogUnwrittenTail(char* out, size_t cap);  // logging.cpp (log_file_writer)
 
 /*
  * The exception slots: one stack and one dump per thread faulting at the same time. See the header.
@@ -432,9 +433,9 @@ __asm__(".text\n"
  * abort() and exit() use it too, see switch_crash_hooks.c. That is why ctx can be null: then there
  * are no registers, only the stack from 'stack'.
  */
-extern "C" void _start(void);
-// log_nonblocking.cpp: synchronous drain of the non-blocking log on the crash paths.
-extern "C" void RexLogEmergencyDrain(void);
+// renut-ultimate (2026-11-12, port 89; sasrt-nx): a variable, as switch_code_blocks.cpp and guest_memory_switch.cpp
+// declare it: in one LTO link lto1 refuses a function and a variable of the same name. Only its address is used.
+extern "C" char _start;
 
 namespace {
 
@@ -522,6 +523,12 @@ void WriteCrashFile(const char* data, size_t len) {
 
 }  // namespace
 
+// blur-nx (2026-11-18): sdk/src/ui/switch_crash_hooks.c's (weak: an executable without the crash hooks has none).
+extern "C" __attribute__((weak)) const char* RexSwitchStderrRecent(size_t* len);
+
+extern "C" const char* RexAppBuildStamp(void);  // port 193: switch_crash_hooks.c (weak), app/src/build_stamp.cpp
+extern "C" int RexCrashCurrentGuestBacktrace(uint32_t* out_addrs, int max_frames);
+
 extern "C" void RexSwitchCrashLog(const char* reason, const ThreadExceptionDump* ctx,
                                   uint64_t stack, uint64_t pc) {
   // A second fault while the first is being written (on this thread or another)
@@ -544,6 +551,7 @@ extern "C" void RexSwitchCrashLog(const char* reason, const ThreadExceptionDump*
   svcGetThreadId(&tid, CUR_THREAD_HANDLE);
 
   Append(b, "==== %s ====\n", reason ? reason : "?");
+  Append(b, "%s\n", RexAppBuildStamp());  // port 193 (TFU-nx's): ties the report to its NRO and ELF
   Append(b, "thread %" PRIu64 ", image 0x%016" PRIx64 " (code up to 0x%016" PRIx64 ")\n", tid,
          base, text_hi);
   Append(b, "pc 0x%016" PRIx64 " = image+0x%" PRIx64 "\n", pc, pc - base);
@@ -593,12 +601,37 @@ extern "C" void RexSwitchCrashLog(const char* reason, const ThreadExceptionDump*
   }
 
   ScanStack(b, ctx ? ctx->sp.x : stack, base, text_lo, text_hi);
+  {
+    uint32_t guest_frames[24];
+    const int n_guest = RexCrashCurrentGuestBacktrace(guest_frames, 24);
+    if (n_guest > 0) {
+      Append(b, "guest backtrace (PPC LR + stack):\n");
+      for (int i = 0; i < n_guest; ++i) {
+        Append(b, "  #%02d 0x%08x\n", i, guest_frames[i]);
+      }
+    }
+  }
   Append(b, "\n");
   WriteCrashFile(b.data, b.len);
-  // log_nonblocking: the last lines are still in memory. After the crash report (the part that
-  // matters most), best effort: waits at most ~300 ms for the writer thread and does not rotate.
-  // A no-op with the synchronous file sink.
-  RexLogEmergencyDrain();
+  // blur-nx (2026-11-18): with every log off, stderr is kept in memory (switch_crash_hooks.c): its last lines go into
+  // the crash report, the one file a release writes.
+  size_t recent_len = 0;
+  const char* recent = RexSwitchStderrRecent ? RexSwitchStderrRecent(&recent_len) : nullptr;
+  if (recent && recent_len) {
+    static const char kHead[] = "==== stderr before the crash (kept in memory: logging is off) ====\n";
+    WriteCrashFile(kHead, sizeof(kHead) - 1);
+    WriteCrashFile(recent, recent_len);
+    WriteCrashFile("\n", 1);
+  }
+  // The log's last lines, which its writer thread had not put in the log file yet (log_file_writer).
+  static char tail[12288];
+  const size_t tail_len = RexLogUnwrittenTail(tail, sizeof(tail));
+  if (tail_len) {
+    static const char kHead[] = "log lines not yet in the log file (newest last):\n";
+    WriteCrashFile(kHead, sizeof(kHead) - 1);
+    WriteCrashFile(tail, tail_len);
+    WriteCrashFile("\n", 1);
+  }
   busy.clear();
 }
 

@@ -9,11 +9,18 @@
  * @modified    Tom Clay, 2026 - Adapted for ReXGlue runtime
  */
 
+#include <atomic>  // fable2-nx (2026-11-24; port 396)
 #include <rex/filesystem/vfs.h>
 #include <rex/logging.h>
 #include <rex/string.h>
 
 #include <rex/filesystem/devices/host_path_entry.h>
+#include <rex/filesystem/guest_path_rules.h>  // port 562
+
+REXCVAR_DEFINE_BOOL(vfs_relative_paths, true, "Filesystem",
+                    "Port 562 (fnv-nx): a path with no drive and no root (\"Fallout - Textures.bsa\") opens from "
+                    "game:\\, the title's current directory, as on the 360. false: such a path finds no device (as "
+                    "before)");
 
 REXCVAR_DEFINE_BOOL(allow_game_relative_writes, false, "Filesystem",
                     "Not useful to non-developers. Allows code to write to paths "
@@ -119,6 +126,25 @@ Entry* VirtualFileSystem::ResolvePath(const std::string_view path) {
   auto it = std::find_if(devices_.cbegin(), devices_.cend(), [&](const auto& d) {
     return rex::string::utf8_starts_with_case(normalized_path, d->mount_path());
   });
+  // Port 562 (fnv-nx; rex/filesystem/guest_path_rules.h): a bare relative name, as game:\<name>. Only when no device
+  // takes the path as it is, and only through the game: link SetupVfs made (none: as before).
+  if (it == devices_.cend() && IsBareRelativeGuestPath(normalized_path)) {
+    static const bool relative_on = REXCVAR_GET(vfs_relative_paths);
+    std::string rooted;
+    if (relative_on && ResolveSymbolicLink(std::string("game:\\") + normalized_path, rooted)) {
+      auto rooted_it = std::find_if(devices_.cbegin(), devices_.cend(), [&](const auto& d) {
+        return rex::string::utf8_starts_with_case(rooted, d->mount_path());
+      });
+      if (rooted_it != devices_.cend()) {
+        static std::atomic<uint32_t> told{0};
+        if (told.fetch_add(1, std::memory_order_relaxed) < 8)
+          REXFS_INFO("VFS: relative '{}' opened as game:\\{} (vfs_relative_paths)", path, normalized_path);
+        normalized_path = std::move(rooted);
+        had_symlink = true;
+        it = rooted_it;
+      }
+    }
+  }
   if (it == devices_.cend()) {
     REXFS_WARN("VFS: '{}' -> [no device]", path);
     // Supress logging the error for ShaderDumpxe:\CompareBackEnds as this is
@@ -219,6 +245,10 @@ X_STATUS VirtualFileSystem::OpenFile(Entry* root_entry, const std::string_view p
   if (!base_path.empty()) {
     parent_entry = !root_entry ? ResolvePath(base_path) : root_entry->ResolvePath(base_path);
     if (!parent_entry) {
+      // fable2-nx (2026-11-24): a folder that does not resolve (a device not mounted, a stale link) said nothing.
+      static std::atomic<uint32_t> logged{0};
+      if (logged.fetch_add(1, std::memory_order_relaxed) < 32)
+        REXFS_WARN("[io] open '{}': its folder '{}' does not resolve (no device or link for it)", path, base_path);
       *out_action = FileAction::kDoesNotExist;
       return X_STATUS_NO_SUCH_FILE;
     }
@@ -247,7 +277,10 @@ X_STATUS VirtualFileSystem::OpenFile(Entry* root_entry, const std::string_view p
       const auto* host_path_entry = dynamic_cast<const HostPathEntry*>(parent_entry);
       if (host_path_entry) {
         const auto file_path = host_path_entry->host_path() / rex::to_path(entry->name());
-        if (!std::filesystem::exists(file_path)) {
+        // Port 203 (sims3-nx's): a file held open for writing can fail its status check with an I/O error on
+        // Horizon; only a real "not found" clears the entry (the exception this threw ended the game).
+        std::error_code exists_error;
+        if (!std::filesystem::exists(file_path, exists_error) && !exists_error) {
           entry->Delete();
           entry = nullptr;
         }
@@ -300,11 +333,13 @@ X_STATUS VirtualFileSystem::OpenFile(Entry* root_entry, const std::string_view p
         assert_always();
         return X_STATUS_ACCESS_DENIED;
       case FileDisposition::kSuperscede:
-        // Replace (by delete + recreate).
-        if (!entry->Delete()) {
+        // Replace (by delete + recreate). Port 203 (sims3-nx's): Horizon cannot delete an open file, so an open one
+        // is truncated instead, as kOverwrite does.
+        if (entry->Delete()) {
+          entry = nullptr;
+        } else if (!entry->Truncate()) {
           return X_STATUS_ACCESS_DENIED;
         }
-        entry = nullptr;
         *out_action = FileAction::kSuperseded;
         break;
       case FileDisposition::kOpen:
@@ -336,6 +371,8 @@ X_STATUS VirtualFileSystem::OpenFile(Entry* root_entry, const std::string_view p
   // Open.
   auto result = entry->Open(desired_access, out_file);
   if (XFAILED(result)) {
+    REXFS_WARN("Open of '{}' failed: access {:#x}, disposition {}", path, desired_access,
+               uint32_t(creation_disposition));  // port 203 (sims3-nx's)
     *out_action = FileAction::kDoesNotExist;
   }
   return result;

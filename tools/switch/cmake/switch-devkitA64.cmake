@@ -1,5 +1,3 @@
-# Based on the toolchain file of the reference ReXGlue Switch port by StevensND (GPL-3.0): a generic devkitA64 + libnx
-# toolchain for ReXGlue Switch builds, with no game-specific code.
 # Nintendo Switch / libnx cross toolchain for devkitPro devkitA64.
 #
 # Based on skate3recomp-nx's toolchain, which builds a ReXGlue title for Switch.
@@ -26,7 +24,9 @@ set(REXGLUE_USE_VULKAN ON CACHE BOOL "NVK" FORCE)
 set(REXGLUE_USE_D3D12 OFF CACHE BOOL "No D3D12 on Switch" FORCE)
 
 if(NOT DEFINED DEVKITPRO)
-    if(DEFINED ENV{DEVKITPRO})
+    # renut-ultimate (2026-11-20, port 194; TFU-nx's): devkitPro's Windows installer sets DEVKITPRO to its MSYS2 form
+    # (/opt/devkitpro), which CMake on Windows cannot open; there the Windows folder is used.
+    if(DEFINED ENV{DEVKITPRO} AND NOT (CMAKE_HOST_WIN32 AND "$ENV{DEVKITPRO}" MATCHES "^/"))
         set(DEVKITPRO "$ENV{DEVKITPRO}" CACHE PATH "devkitPro root")
     elseif(CMAKE_HOST_WIN32 AND EXISTS "C:/devkitPro")
         set(DEVKITPRO "C:/devkitPro" CACHE PATH "devkitPro root")
@@ -82,7 +82,8 @@ set(_SWITCH_SPECS_CONFIGURED "${CMAKE_BINARY_DIR}/switch.specs")
 file(WRITE "${_SWITCH_SPECS_CONFIGURED}" "${_SWITCH_SPECS_CONTENT}")
 # --allow-multiple-definition: NVK's Rust static libraries each bundle the Rust
 # runtime.
-set(CMAKE_EXE_LINKER_FLAGS_INIT "-specs=${_SWITCH_SPECS_CONFIGURED} -Wl,--gc-sections -Wl,--allow-multiple-definition -Wl,--no-relax")
+# banjo-nx: quoted, the build folder may contain spaces ("D:/Banjo kazooie port/...").
+set(CMAKE_EXE_LINKER_FLAGS_INIT "\"-specs=${_SWITCH_SPECS_CONFIGURED}\" -Wl,--gc-sections -Wl,--allow-multiple-definition -Wl,--no-relax")
 set(CMAKE_DL_LIBS "")
 
 include_directories(SYSTEM
