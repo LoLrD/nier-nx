@@ -19,6 +19,8 @@
 // katamari-nx: N&B's title update is not part of this port (Beautiful Katamari has no title update in the user's
 // files). The DLC installer is (2026-10-31, the user's 16 DLC packages): reNut upstream's, game-agnostic.
 #include "renut_engine/dlc_install.h"
+#include "nier_archive_patches.h"
+#include "nier_language.h"
 #include "profiler/profiler.h"
 #include "profiler/profiler_overlay.h"
 #include "game_menu.h"  // blur-nx (2026-11-18): the game menu (A+B+X+Y+L+R, F8)
@@ -186,6 +188,8 @@ public:
     // when config.graphics is empty).
     void OnPreSetup(rex::RuntimeConfig& config) override {
         banjo::ApplyMasterSwitches();
+        nier::SelectLanguagePack();
+        nier::InstallArchivePatches();
 #if REX_PLATFORM_SWITCH
         // Before the Vulkan device exists (the graphics system creates it after this). Mesa's own disk cache
         // (fossilize file on the SD card) duplicates the renderer's pipeline cache file, and on the console its
