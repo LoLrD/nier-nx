@@ -1,23 +1,4 @@
 #!/usr/bin/env python3
-"""NieR's shaders for the web installer (renut_nx_ultimate_installer): where each one is in the player's own files.
-
-    python tools/nier_shader_records.py --media <game_root/media> [--dlc <the 15 Nightmares package>]
-        --records out/nier_shader_records.json --dump out/renut_shader_dump_release [--keep out/nier_nro_shaders.json]
-
-The game keeps its shaders in HEAP packages inside the models and effects of its CPK archives (tools/nier_shader_extract.py):
-each shader's header is in the .MDV / .EFV file and its microcode in the paired .MDP / .EFP. A record names both: the
-first file (its CPK entry: "offset", "stored", "size", "codec") and "phys", the second; each container's header at "at"
-in the first's decoded bytes and its microcode at "phys_at" in the second's. Codings: "raw", "crilayla" (a compressed
-CPK entry), and a "+"-joined chain ("crilayla+nier_lzo": the CPK entry, then the game's block LZO1X file). A KPKy
-physical file is not coded: its HEAP's microcode is a slice of it, and "phys_at" counts from the file's start.
-A DLC record also names "package" (the STFS package's file name) and is "optional": the page reads it only when the
-player gives that package.
-
---dump writes the containers the release carries in records or in default.xex's image (out/renut_image.bin), named by
-XXH3 as Renut looks them up: tools/make_release.py --dump checks this folder. --keep writes, as
-tools/renut_release_shaders.py --keep reads it, the shaders of the HEAP package inside default.xex itself, which the
-game copies to its own memory and registers: no container of the image holds them whole, so the NRO carries them.
-"""
 import argparse
 import hashlib
 import json
@@ -134,8 +115,6 @@ def dlc_cpk(package, folder):
 
 
 def image_heap_shaders(image):
-    """The HEAP packages stored in default.xex: a 0x20-byte header right before each (a tag, its own size, the HEAP's
-    offset and size, the microcode's offset and size, all from the header's start)."""
     out = {}
     at = image.find(b'HEAP')
     while at >= 0:
