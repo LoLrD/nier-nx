@@ -88,7 +88,7 @@ endif()
 # negate a NaN result (Xenia's hardware-recorded tests: 160 cases). ON: the fused result kept by an empty asm, then
 # negated unless NaN (an instruction or two more a site; Katamari: 272 sites). A compile-time switch: retrain the PGO
 # profile.
-option(TW2DE_FNMADD_SIGN "fnmadd / fnmsub with the PowerPC's sign of zero and NaN (exact; off by default)" OFF)
+option(TW2DE_FNMADD_SIGN "fnmadd / fnmsub with the PowerPC's sign of zero and NaN (exact; off by default)" ON)
 if(TW2DE_FNMADD_SIGN)
     add_compile_definitions(REX_FNMADD_SIGN_EXACT)
 endif()
