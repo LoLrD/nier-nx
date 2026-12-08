@@ -1,59 +1,12 @@
-# NieR for the Switch: your options. Every other setting is built into the NRO
-# (app/nier_switch_defaults.toml). Delete this file and the game writes it again at the next start.
+# NieR for the Switch: your options. The same options are in the game's own Options menu.
+# Every other setting is built into the NRO (app/nier_switch_defaults.toml).
+# Delete this file and the game writes it again at the next start.
 
-# Samples per pixel of the game's edge smoothing (MSAA): 1 (off, the default), 2 or 4.
-# Fewer gives rougher edges and less GPU work.
+# Edge smoothing (MSAA): 1 (off, the default), 2 or 4. More is smoother and loads the GPU.
 msaa_level = 1
 
-# Frame rate cap: "30" (the default, as on the Xbox 360), "Game" (the game's own pace, up to 60) or "Off".
+# Frame rate cap: "30" (the default) or "Off" (up to the screen's refresh rate).
 frame_cap = "30"
 
-# Language: 1 = English.
-user_language = 1
-
-# Face buttons by letter: the Switch's A confirms. true = by position, as on an Xbox pad (bottom = A).
-input_xbox_layout = false
-
-# Single Joy-Cons are held sideways, one per player.
-input_joycon_sideways = true
-# With it, a single Joy-Con's stick is turned for the sideways grip.
-input_joycon_sideways_stick = true
-
-# Button mapping for each player: the Switch buttons that press each Xbox button. Empty = default.
-# Buttons: A B X Y L R ZL ZR PLUS MINUS LSTICK RSTICK UP DOWN LEFT RIGHT SL SR NONE. Example: a = "B, ZR"
-
-[input_p1]
-a = ""
-b = ""
-x = ""
-y = ""
-lb = ""
-rb = ""
-lt = ""
-rt = ""
-start = ""
-back = ""
-ls = ""
-rs = ""
-up = ""
-down = ""
-left = ""
-right = ""
-
-[input_p2]
-a = ""
-b = ""
-x = ""
-y = ""
-lb = ""
-rb = ""
-lt = ""
-rt = ""
-start = ""
-back = ""
-ls = ""
-rs = ""
-up = ""
-down = ""
-left = ""
-right = ""
+# Language: "System" (the console's), "Russian", "English", "French" or "German". Applied at the next start.
+language = "System"
