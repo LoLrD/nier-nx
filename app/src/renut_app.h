@@ -375,7 +375,7 @@ public:
                 REXCVAR_SET(renut_dlc_folder, main_dlc.string());
             }
         }
-        paths.user_data_root = rex::filesystem::GetExecutableFolder() / "user";
+        paths.user_data_root = rex::filesystem::GetExecutableFolder() / "nier";
         paths.cache_root = paths.user_data_root / "cache_renut";
 #endif
         // pgr4-nx (2026-12-04): the title update's data (UPDATE:\Pgr4TitleUpdate.bin, which PGR4 opens) in an "update"
