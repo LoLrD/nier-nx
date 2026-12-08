@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 IMAGE="${DEVKITA64_IMAGE:-gtav-ultimate-build}"
-NRO_PATH="${NRO_PATH:-sdmc:/switch/nier-nx-ultimate/nier-ultimate.nro}"
+NRO_PATH="${NRO_PATH:-sdmc:/switch/nier-nx/nier-nx.nro}"
 HBLOADER_URL="https://github.com/switchbrew/nx-hbloader.git"
 HBLOADER_COMMIT="82b95122c5ae8dc059bf23893ba7623c72c86773"
 SRC="$ROOT/out/forwarder/nx-hbloader"
