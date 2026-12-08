@@ -72,7 +72,16 @@ case "${1:-}" in
     for log in $logs; do
       echo "== $log"
       python3 "$ROOT/tools/mac/gpu_report.py" "$RUN/$log"
+      echo "shaders missing from the package: $(grep -c 'is in no GLSL package\|is not in the shader cache' "$RUN/$log" || true)"
     done
+    captured=$(names shader_capture 2> /dev/null | grep -E '^(ps|vs)_[0-9a-f]{16}\.bin$' || true)
+    if [ -n "$captured" ]; then
+      mkdir -p "$RUN/shader_capture"
+      for shader in $captured; do
+        ftp "$FTP_BASE$SD_DIR/shader_capture/$shader" -o "$RUN/shader_capture/$shader"
+      done
+      echo "== shader_capture: $(echo "$captured" | wc -l | tr -d ' ') shaders to add to out/renut_shader_dump ($RUN/shader_capture)"
+    fi
     ;;
   *)
     echo "usage: console.sh list | deploy | config | lang [LANGUAGE] | collect NAME" >&2
