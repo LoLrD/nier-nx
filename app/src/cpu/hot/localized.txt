@@ -1,2 +1,6 @@
 825D3010 memcpy
 825D3D90 memset
+825C3C20 main console profile: collision broad phase, a third of the game thread in the village
+821B16A8 main console profile: character controller, collisions 35-45 % of the game thread
+8218D330 main console profile: animation
+824F3F30 main console profile: audio mixer, audio thread 15-36 % of a core
