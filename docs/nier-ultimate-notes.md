@@ -202,5 +202,11 @@
   денормалей (Switch), неточные #1 #2 #17 #5 #19, r1 по допущению, доверие ABI в копиях, точный знак `fnmadd/fnmsub`,
   `kernel_handle_lookup_striped` и `kernel_critsec_direct_futex`. Копий 492 (486 из профилей Мака + 6 в ручном
   списке). Журнал ошибок Lua — хук `luaD_throw` (`sub_82129C00`).
+- 08.12: четыре ядра — свой форвардер на HOME, как в gtav-nx-ultimate: `PYTHON=/usr/bin/python3
+  tools/mac/build_forwarder.sh --name "NieR ultimate"` собирает nx-hbloader с путём
+  `sdmc:/switch/nier-nx-ultimate/nier-ultimate.nro` и NSP с NPDM на ядра 0–3 (ID `01004E4945550000`, не совпадает с
+  NSP из `main`), ключи — `~/.switch/prod.keys`. NSP ставится один раз, NRO дальше обновляется по FTP;
+  `banjo_forwarder_program_id` пуст — NPDM уже в самом NSP. Сейв с книгой на консоли в папке ultimate надо положить в
+  `user/B13EBABEBABEBABE/535107E8/00000001/` (там только SYSTEM_DATA).
 - Дальше по скорости: LTO и PGO — отдельная сборка выпуска (`docs/building.md`, раздел 4): профиль снимается игрой
   на консоли инструментированным NRO.
