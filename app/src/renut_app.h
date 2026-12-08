@@ -23,7 +23,7 @@
 #include "nier_language.h"
 #include "profiler/profiler.h"
 #include "profiler/profiler_overlay.h"
-#include "game_menu.h"  // blur-nx (2026-11-18): the game menu (A+B+X+Y+L+R, F8)
+#include "nier_options_menu.h"
 #include "shader_prep_screen.h"  // S4ep2-XBLA-nx: the "Preparing shaders" screen (s4ep2_prepare_shaders_list)
 #include "me/me_native_system.h"
 // banjo-nx (2026-10-16): Renut's Direct3D-level renderer, the boot choice banjo_renderer = "renut"
@@ -129,9 +129,6 @@ public:
     //     rex::cvar::LoadConfig("renut.toml");
     // }
 
-    // blur-nx (2026-11-18): the game menu's fonts (the console's own shared font) in the SDK drawer's atlas.
-    void OnConfigureFonts(ImFontAtlas* atlas) override { blur::AddGameMenuFonts(atlas); }
-
     void OnCreateDialogs(rex::ui::ImGuiDrawer* drawer) override {
 #if BANJO_RENUT_RENDERER
         // katamari-nx (2026-11-01): the app's dialogs draw with the ImGui inside this executable, whose context only
@@ -168,10 +165,6 @@ public:
         // S4ep2-XBLA-nx (2026-11-19): the shaders prepared before the game (s4ep2_prepare_shaders_list); no frame asked
         // for unless that runs (Switch builds only).
         RegisterShaderPrepScreen(drawer);
-        // blur-nx (2026-11-18, the user's request): the game menu. Attached for good (its constructor adds it), it
-        // asks for no ImGui frame while closed (WantsFrame), so the drawer builds none for it then.
-        game_menu_ = std::make_unique<blur::GameMenuDialog>(drawer, config_path(), [this] { return runtime(); },
-                                                            [this] { return immediate_drawer(); });
 #if !REX_PLATFORM_SWITCH
         path_wizard_ = new PathSetupWizard(drawer);
         drawer->AddDialog(path_wizard_);
@@ -190,6 +183,7 @@ public:
     void OnPreSetup(rex::RuntimeConfig& config) override {
         banjo::ApplyMasterSwitches();
         nier::SelectLanguagePack();
+        nier::InstallOptionsMenu(config_path());
         nier::InstallArchivePatches();
 #if REX_PLATFORM_SWITCH
         // Before the Vulkan device exists (the graphics system creates it after this). Mesa's own disk cache
@@ -333,10 +327,9 @@ public:
         // ImGuiDrawer still exists. ReXApp::OnDestroy frees the drawer right after OnShutdown, and these members
         // were destroyed only later, in the app's destructor: each ImGuiDialog destructor calls the freed drawer's
         // RemoveDialog, and Peggle 1's normal quit (the game ending its title) faulted at 0x0 in
-        // ImGui::IsAnyMouseDown (~GameMenuDialog -> ~ImGuiDialog -> ImGuiDrawer::ClearInput). The game menu first, as
-        // Peggle's fix; the overlays the same way. OnDestroy runs this on the UI thread, where the overlay pump records
+        // ImGui::IsAnyMouseDown (~ImGuiDialog -> ImGuiDrawer::ClearInput). The overlays first, as
+        // Peggle's fix. OnDestroy runs this on the UI thread, where the overlay pump records
         // them (app_integration.cpp); port 159's close path runs it on a worker while the UI thread waits for it.
-        game_menu_.reset();
         profiler_dialog_.reset();
         fps_dialog_.reset();
         // Port 395 (Gears-NX): the census reporter and the APM thread (both empty unless started).
@@ -447,7 +440,6 @@ private:
 #endif
     std::unique_ptr<FpsOverlayDialog> fps_dialog_;
     std::unique_ptr<ProfilerOverlayDialog> profiler_dialog_;
-    std::unique_ptr<blur::GameMenuDialog> game_menu_;  // blur-nx (2026-11-18)
     std::thread census_reporter_;  // port 395 (Gears-NX): the census under the emulated GPU (OnPostSetup)
     std::thread apm_thread_;       // port 395 (Gears-NX): the handheld GPU profile (OnPreSetup)
     std::atomic<bool> census_stop_{false};
