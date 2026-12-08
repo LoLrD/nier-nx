@@ -23,6 +23,7 @@
 #include "nier_language.h"
 #include "profiler/profiler.h"
 #include "profiler/profiler_overlay.h"
+#include "nier_achievements_window.h"
 #include "nier_options_menu.h"
 #include "shader_prep_screen.h"  // S4ep2-XBLA-nx: the "Preparing shaders" screen (s4ep2_prepare_shaders_list)
 #include "me/me_native_system.h"
@@ -126,6 +127,8 @@ public:
     //     rex::cvar::LoadConfig("renut.toml");
     // }
 
+    void OnConfigureFonts(ImFontAtlas* atlas) override { nier::AddAchievementsFonts(atlas); }
+
     void OnCreateDialogs(rex::ui::ImGuiDrawer* drawer) override {
 #if BANJO_RENUT_RENDERER
         // katamari-nx (2026-11-01): the app's dialogs draw with the ImGui inside this executable, whose context only
@@ -162,7 +165,10 @@ public:
         // S4ep2-XBLA-nx (2026-11-19): the shaders prepared before the game (s4ep2_prepare_shaders_list); no frame asked
         // for unless that runs (Switch builds only).
         RegisterShaderPrepScreen(drawer);
-#if !REX_PLATFORM_SWITCH
+#if REX_PLATFORM_SWITCH
+        achievements_window_ = std::make_unique<nier::AchievementsWindow>(drawer, [this] { return runtime(); },
+                                                                          [this] { return immediate_drawer(); });
+#else
         path_wizard_ = new PathSetupWizard(drawer);
         drawer->AddDialog(path_wizard_);
 
@@ -325,6 +331,7 @@ public:
         // ImGui::IsAnyMouseDown (~ImGuiDialog -> ImGuiDrawer::ClearInput). The overlays first, as
         // Peggle's fix. OnDestroy runs this on the UI thread, where the overlay pump records
         // them (app_integration.cpp); port 159's close path runs it on a worker while the UI thread waits for it.
+        achievements_window_.reset();
         profiler_dialog_.reset();
         fps_dialog_.reset();
         // Port 395 (Gears-NX): the census reporter and the APM thread (both empty unless started).
@@ -435,6 +442,7 @@ private:
 #endif
     std::unique_ptr<FpsOverlayDialog> fps_dialog_;
     std::unique_ptr<ProfilerOverlayDialog> profiler_dialog_;
+    std::unique_ptr<nier::AchievementsWindow> achievements_window_;
     std::thread census_reporter_;  // port 395 (Gears-NX): the census under the emulated GPU (OnPostSetup)
     std::thread apm_thread_;       // port 395 (Gears-NX): the handheld GPU profile (OnPreSetup)
     std::atomic<bool> census_stop_{false};

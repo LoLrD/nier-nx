@@ -225,6 +225,8 @@ set(RENUT_SOURCES
     src/katamari_keys.cpp
     src/nier_resolution.cpp
     src/nier_archive_patches.cpp
+    src/nier_achievements_ru.cpp
+    src/nier_achievements_window.cpp
     src/nier_language.cpp
     src/nier_switch_prompts.cpp
     src/language_patches.cpp
