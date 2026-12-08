@@ -714,7 +714,7 @@ def build(args, log=print):
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Packs the HOME menu forwarder of the port into an installable NSP")
     parser.add_argument("--keys", default=os.environ.get("SWITCH_PROD_KEYS", os.path.expanduser("~/.switch/prod.keys")))
-    parser.add_argument("--output", default=str(ROOT / "out" / "nsp" / "nier-nx-ultimate.nsp"))
+    parser.add_argument("--output", default=str(ROOT / "out" / "nsp" / "nier-nx-forwarder.nsp"))
     parser.add_argument("--nro", default=str(ROOT / "app" / "out" / "switch" / "renut.nro"))
     parser.add_argument("--loader", default=str(ROOT / "out" / "forwarder" / "nx-hbloader" / "hbl.nso"))
     parser.add_argument("--icon")

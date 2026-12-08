@@ -355,7 +355,7 @@ public:
     }
 
     // A game_root folder next to the executable is used when no path was given.
-    // On the Switch that is sdmc:/switch/nier-nx-ultimate/game_root, else the main port's sdmc:/switch/nier-nx/game_root.
+    // On the Switch that is sdmc:/switch/nier-nx/game_root.
     void OnConfigurePaths(rex::PathConfig& paths) override {
         nier::packaged::ConfigurePaths(paths);
 #if defined(KATAMARI_BUILTIN_CONFIG)

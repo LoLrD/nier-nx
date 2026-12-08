@@ -331,7 +331,7 @@ endif()
 # banjo-nx (2026-10-17): Ryujinx starts NROs without argv[0]; the SDK then takes the NRO's usual place on the SD
 # (sdk/src/core/filesystem_posix.cpp). A console's hbloader always passes the path, so nothing changes there.
 if(REXGLUE_PLATFORM_SWITCH AND TARGET rexcore)
-    target_compile_definitions(rexcore PRIVATE REX_SWITCH_FALLBACK_EXE="/switch/nier-nx-ultimate/nier-ultimate.nro")
+    target_compile_definitions(rexcore PRIVATE REX_SWITCH_FALLBACK_EXE="/switch/nier-nx/nier-nx.nro")
     target_compile_definitions(rexglue_switch_startup PRIVATE REX_SWITCH_TOML_NAME="nier.toml")
 endif()
 
@@ -1155,9 +1155,9 @@ if(REXGLUE_PLATFORM_SWITCH)
                      "${CMAKE_CURRENT_SOURCE_DIR}/nier_switch.toml")
     endif()
     rexglue_switch_add_nro(renut
-        NAME "${RENUT_GAME_NAME} ultimate"
-        AUTHOR "nier-nx"
-        VERSION "0.1.0")
+        NAME "${RENUT_GAME_NAME}"
+        AUTHOR "LoLrD"
+        VERSION "1.0.1")
 endif()
 
 # PC: line tables (CodeView) and a PDB, so the sampling profiler's addresses (nfsmw_perfil_pc) and crashes can be

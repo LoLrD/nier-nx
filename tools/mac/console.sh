@@ -6,7 +6,7 @@ CONSOLE_ENV="${CONSOLE_ENV:-$ROOT/tools/mac/console.env}"
 [ -f "$CONSOLE_ENV" ] && source "$CONSOLE_ENV"
 : "${SWITCH_IP:?SWITCH_IP is not set: write it to tools/mac/console.env}"
 FTP_BASE="ftp://$SWITCH_IP:${FTP_PORT:-5000}"
-SD_DIR="${SD_DIR:-/switch/nier-nx-ultimate}"
+SD_DIR="${SD_DIR:-/switch/nier-nx}"
 NRO="${NRO:-$ROOT/app/out/switch/renut.nro}"
 
 ftp() { curl -sS --retry 3 --retry-delay 3 --retry-all-errors --user "${FTP_USER:-anonymous}:${FTP_PASS:-}" "$@"; }
@@ -33,13 +33,12 @@ case "${1:-}" in
   list)
     check
     echo "== $SD_DIR"; names "" "$SD_DIR" 2> /dev/null || true
-    echo "== /switch/nier-nx"; names "" /switch/nier-nx 2> /dev/null || true
     ;;
   deploy)
     check
-    put "$NRO" nier-ultimate.nro
+    put "$NRO" nier-nx.nro
     player_config
-    echo "uploaded to $SD_DIR: nier-ultimate.nro, nier.toml with the test keys"
+    echo "uploaded to $SD_DIR: nier-nx.nro, nier.toml with the test keys"
     ;;
   config)
     check
