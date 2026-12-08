@@ -1,4 +1,5 @@
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -19,7 +20,16 @@ def main() -> int:
     parser.add_argument("--archive", type=Path, default=ROOT / "assets" / "game_root" / "media" / "layer2.cpk")
     parser.add_argument("--title-archive", type=Path, default=ROOT / "assets" / "game_root" / "media" / "layer1.cpk")
     parser.add_argument("--out", type=Path, default=ROOT / "out" / "lang")
+    parser.add_argument("--reads", type=Path)
     args = parser.parse_args()
+    reads = set()
+    if args.reads:
+        read = cpk.read
+
+        def recorded(archive, path):
+            reads.add((Path(archive).name, path))
+            return read(archive, path)
+        cpk.read = recorded
     tables = ROOT / "lang" / args.language
     typeface.use(tables / "art")
     failed = False
@@ -48,6 +58,8 @@ def main() -> int:
                     if path.is_file() and path.name != "files.txt")
     (target / "files.txt").write_text("".join(f"{path}\n" for path in listed))
     typeface.finish()
+    if args.reads:
+        args.reads.write_text(json.dumps(sorted(reads)))
     return 1 if failed else 0
 
 
