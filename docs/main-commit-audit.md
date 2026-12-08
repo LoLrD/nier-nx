@@ -7,16 +7,16 @@
 
 | Что | Коммиты main | Состояние на ultimate |
 |---|---|---|
-| Регистры гостя в локальных (`non_volatile_as_local`, `non_argument_as_local`, `elide_lr_stores`, `reserved_as_local`) | 6539ecc8 | все четыре выключены в `app/renut_config.toml`; в main поток игры 35 → 30–33 мс |
-| Нативные memcpy/memset игры (0x825D3010, 0x825D3D90) с отметкой карт записей | 474a951c | `app/src/cpu/hot/hand.txt` пуст |
-| Кэш цели косвенного вызова | d522c949 | `app/indirect_promotions.txt` пуст; перепись вызовов снимается прогоном на Маке |
-| Микшер звука на NEON (`sub_824F3F30`) | 5dd5a184 | адреса нет в коде |
-| NSP с данными и форвардер (4-е ядро) | 19706602 | `tools/build_nsp.py`, `nier_packaged` нет; в `tools/forwarder` только json Katamari |
-| Оверлей SaltyNX без «inf» | 131b5fdd | `sdk/src/ui/switch_saltynx.cpp` в старой форме |
-| Строка журнала «[lua] script error» и мягкий выход при longjmp без setjmp | df1c52e9 | база вызывает abort |
+| Регистры гостя в локальных (`non_volatile_as_local`, `non_argument_as_local`, `elide_lr_stores`, `reserved_as_local`) | 6539ecc8 | перенесено (acd65576): проверки кода игры в `docs/nier-ultimate-notes.md`, прогон пролога на Маке, самопроверки 0 различий |
+| Нативные memcpy/memset игры (0x825D3010, 0x825D3D90) с отметкой карт записей | 474a951c | перенесено: нативы базы (`n_82C111C0`, `n_82C116F0`) через `hand.txt` и `localized.txt`, контракт сверен по дизассемблеру |
+| Кэш цели косвенного вызова | d522c949 | перенесено в форме базы: 271 место по переписи пролога на Маке (83 % косвенных вызовов) |
+| Микшер звука на NEON (`sub_824F3F30`) | 5dd5a184 | не перенесено: в базе — машинная копия по профилю (шаг 7 инструкции ребейза) или ручной натив с меткой `inexact`: игра считает `fmadds` (fma в двойной точности, потом округление до одинарной), а NEON из main — `fma` в одинарной, младший бит может расходиться |
+| NSP с данными и форвардер (4-е ядро) | 19706602 | не перенесено: нужна сборка Switch и консоль; у базы своя форма 4 ядер — NPDM для форвардера игрока (`banjo_forwarder_program_id`) |
+| Оверлей SaltyNX без «inf» | 131b5fdd | перенесено |
+| Строка журнала «[lua] script error» и мягкий выход при longjmp без setjmp | df1c52e9 | перехват ошибок скриптов у базы есть (setjmp/longjmp в конфиге генерации); строки журнала с текстом ошибки нет — перехват `luaD_throw` игры при следующей перегенерации |
 | Тесты NieR (`tests/`: язык, подсказки кнопок, CPK, инструменты перевода) | разные | папки `tests/` нет |
 | CI и CONTRIBUTING.md | 721f6fa6 | нет `.github/workflows/checks.yml`, `CONTRIBUTING.md` |
-| Остатки Katamari | — | `pgo/` и `pgo-inplace/` с профилем Katamari, `dist/switch/katamari-nx`, `tools/forwarder/katamari_*` |
+| Остатки Katamari | — | убраны (c6d02cb6); файлы базы с именем katamari, которые читает и NieR (`katamari_keys.cpp`, встроенный конфиг), оставлены ради синхронизации с базой |
 | Маршруты ввода (`app/input/*.tsv`) | 2bc51201, 9cfd21af, 62ccb443 | `input_script` у базы есть, маршрутов нет |
 | Проверка образа диска (`tools/game/check_game.py`, `app/game.lock`) | d74385be, 86892d57 | нет |
 | Перекодирование роликов (`tools/game/reencode_sfd.py`) | 4252d6c7 | нет; в main не использовался |
@@ -29,7 +29,7 @@
 клавиатура Switch, фильтр чтения, один режим сброса float (`BLUR_FPCR_ONE_MODE`), карты записей, память гостя без
 volatile с барьерами циклов (`tools/pch_no_volatile.py`, `tools/loop_barriers.py`), vrefp/vrsqrtefp (`vmx_est360.h`),
 достижение с ID 0, `achievements/names.toml`, снимок потоков (`switch_perf.cpp`).
-Не перенесены: memcpy/memset, оверлей SaltyNX (см. выше). Не нужны: всё про Vulkan-путь и родной рендерер main,
+memcpy/memset и оверлей SaltyNX перенесены позже (см. выше). Не нужны: всё про Vulkan-путь и родной рендерер main,
 блочный кэш чтения и неблокирующий журнал (в main выключены), FFmpeg config.
 
 ## Все коммиты
