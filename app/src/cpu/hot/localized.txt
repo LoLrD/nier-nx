@@ -1,0 +1,2 @@
+825D3010 memcpy
+825D3D90 memset
