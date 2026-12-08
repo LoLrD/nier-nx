@@ -15,6 +15,7 @@ makes the game's part of the Switch package (its files, its shaders) from it on 
 - Four CPU cores when started from a forwarder on the HOME menu (below); three from the homebrew menu.
 - Shaders are prepared by the installer, so the game does not stutter the first time it meets one.
 - A Russian translation (the hero is the father, as in the Xbox 360 version) is an option of the installer.
+- Achievements, with the game's pictures and descriptions: hold **L+R and press (−)** to open or close their window.
 - Tested on a Switch OLED in handheld mode. Not tested yet: docked mode, the later parts of the story, the DLC in play.
 
 ## Install
