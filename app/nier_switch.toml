@@ -2,8 +2,8 @@
 # Every other setting is built into the NRO (app/nier_switch_defaults.toml).
 # Delete this file and the game writes it again at the next start.
 
-# Edge smoothing (MSAA): 1 (off, the default), 2 or 4. More is smoother and loads the GPU.
-msaa_level = 1
+# Edge smoothing (MSAA): 1 (off), 2 or 4 (the default). More is smoother and loads the GPU.
+msaa_level = 4
 
 # Frame rate cap: "30" (the default) or "Off" (up to the screen's refresh rate).
 frame_cap = "30"
