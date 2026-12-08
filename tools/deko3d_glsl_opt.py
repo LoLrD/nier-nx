@@ -3149,7 +3149,7 @@ def pass_expparts(text):
     return insert_globals(text, EXPPARTS_DECL)
 
 
-def pass_vskill(text):
+def pass_vskill(text, stage=None):
     """vivapinata-nx (2026-11-03): the XDK's vertex kill (oPts.z) drops a primitive only when all its vertices are killed
     (PA_CL_CLIP_CNTL.vtx_kill_or off; the SDK's translators do the same). XenosRecomp's SPIR-V has only the NaN position,
     which drops any primitive with one killed vertex: Viva Pinata's ground layers kill vertices where a layer is absent, so
@@ -3164,8 +3164,8 @@ def pass_vskill(text):
     span = main_span(text)
     if not span:
         return text
-    if 'gl_Position' in text:
-        if not VSKILL_NAN_RE.search(text):
+    if (stage == 'vert') if stage else 'gl_Position' in text:
+        if 'gl_Position' not in text or not VSKILL_NAN_RE.search(text):
             return text
 
         def write(m):
@@ -5230,8 +5230,11 @@ def optimise(text, passes=DEFAULT, stage=None, name=None):
     skip = _round_exclusions().get(name.upper(), ()) if name else ()
     for pname, fn in PASSES:
         if pname in names and STAGE_OF.get(pname, stage) == stage and pname not in skip:
-            text = fn(text, name) if fn in (pass_gpr32, pass_lightbranch, pass_nullps, pass_skinonce, pass_nofxaa,
-                                            pass_noearly, pass_twinsel) else fn(text)
+            if fn is pass_vskill:
+                text = fn(text, stage)
+            else:
+                text = fn(text, name) if fn in (pass_gpr32, pass_lightbranch, pass_nullps, pass_skinonce, pass_nofxaa,
+                                                pass_noearly, pass_twinsel) else fn(text)
     return text
 
 
