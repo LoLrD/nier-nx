@@ -25,6 +25,7 @@
 #include "profiler/profiler_overlay.h"
 #include "nier_achievements_window.h"
 #include "nier_options_menu.h"
+#include "nier_packaged.h"
 #include "shader_prep_screen.h"  // S4ep2-XBLA-nx: the "Preparing shaders" screen (s4ep2_prepare_shaders_list)
 #include "me/me_native_system.h"
 // banjo-nx (2026-10-16): Renut's Direct3D-level renderer, the boot choice banjo_renderer = "renut"
@@ -356,6 +357,7 @@ public:
     // A game_root folder next to the executable is used when no path was given.
     // On the Switch that is sdmc:/switch/nier-nx-ultimate/game_root, else the main port's sdmc:/switch/nier-nx/game_root.
     void OnConfigurePaths(rex::PathConfig& paths) override {
+        nier::packaged::ConfigurePaths(paths);
 #if defined(KATAMARI_BUILTIN_CONFIG)
         // The player's settings file. Not renut.toml: the test builds' full one, left on an SD card, would override
         // every built-in setting.

@@ -11,6 +11,8 @@
 #include <rex/filesystem.h>
 #include <rex/system/flags.h>
 
+#include "nier_packaged.h"
+
 REXCVAR_DEFINE_STRING(nier_language_dir, "", "NieR",
                       "Folder with translated game files laid out like the archive and listed in files.txt; the "
                       "texts replace the English ones. Empty: lang/ru next to the executable when the game's "
@@ -28,7 +30,8 @@ void SelectLanguagePack() {
   if (!REXCVAR_GET(nier_language_dir).empty() || rex::system::EffectiveLanguage() != kXLanguageRussian) {
     return;
   }
-  const std::filesystem::path dir = rex::filesystem::GetExecutableFolder() / "lang" / "ru";
+  const std::filesystem::path dir = packaged::Active() ? std::filesystem::path("romfs:/lang/ru")
+                                                        : rex::filesystem::GetExecutableFolder() / "lang" / "ru";
   std::error_code ec;
   if (std::filesystem::exists(dir / "files.txt", ec)) {
     REXCVAR_SET(nier_language_dir, dir.string());
