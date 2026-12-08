@@ -46,6 +46,15 @@ case "${1:-}" in
     player_config
     echo "uploaded to $SD_DIR: nier.toml with the test keys"
     ;;
+  lang)
+    LANG_OUT="$ROOT/out/lang/${2:-ru}"
+    [ -f "$LANG_OUT/files.txt" ] || { echo "no $LANG_OUT/files.txt: run tools/lang/build.py ${2:-ru} first" >&2; exit 1; }
+    check
+    (cd "$LANG_OUT" && find . -type f | sed 's#^\./##') | while IFS= read -r file; do
+      put "$LANG_OUT/$file" "lang/${2:-ru}/$file"
+    done
+    echo "uploaded to $SD_DIR/lang/${2:-ru}: the language pack"
+    ;;
   collect)
     NAME="${2:?usage: console.sh collect NAME}"
     RUN="$ROOT/out/console_runs/$NAME"
@@ -66,7 +75,7 @@ case "${1:-}" in
     done
     ;;
   *)
-    echo "usage: console.sh list | deploy | config | collect NAME" >&2
+    echo "usage: console.sh list | deploy | config | lang [LANGUAGE] | collect NAME" >&2
     exit 1
     ;;
 esac
