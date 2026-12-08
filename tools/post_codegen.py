@@ -315,7 +315,7 @@ def main():
     # function as preserving unless its own body fails (r1_preserve.py --near-exact); the strict one stays a proof, so
     # REX_R1_CHECK (PC) tests every call the assumption covers.
     run(tool('r1_preserve.py'), '--gen', gen, '--out', os.path.join(proofs, 'assumed'), '--indirect-preserve',
-        *(['--near-exact'] if os.environ.get('BLUR_NX_R1_ASSUME') == '1' else []))
+        *(['--near-exact'] if os.environ.get('BLUR_NX_R1_ASSUME', '1') == '1' else []))
     run(tool('r1_local.py'), '--gen', gen, '--proof-strict', os.path.join(proofs, 'strict', 'r1_preserve.json'),
         '--proof-assumed', os.path.join(proofs, 'assumed', 'r1_preserve.json'),
         '--only-file', os.path.join(APP, 'config', 'r1_local_choice.json'))
