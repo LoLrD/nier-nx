@@ -76,6 +76,7 @@ REXCVAR_DECLARE(bool, banjo_gpu_boost);
 REXCVAR_DECLARE(bool, banjo_renut_linked_stages);  // renut_engine/gpu/banjo_renut_tuning.cpp
 #endif
 REXCVAR_DECLARE(bool, banjo_gpu_zcull_greater);
+REXCVAR_DECLARE(std::string, renut_dlc_folder);
 #if REX_PLATFORM_SWITCH
 extern "C" {
 void RexSwitchApmRequestGpuMhz(int mhz);  // sdk/src/ui/switch_apm.cpp
@@ -376,6 +377,15 @@ public:
 #if REX_PLATFORM_SWITCH
         if (paths.game_data_root.empty()) {
             paths.game_data_root = "sdmc:/switch/nier-nx/game_root";
+        }
+        if (REXCVAR_GET(renut_dlc_folder) == "dlc") {
+            const auto own_dlc = rex::filesystem::GetExecutableFolder() / "dlc";
+            const std::filesystem::path main_dlc = "sdmc:/switch/nier-nx/marketplace";
+            std::error_code ec;
+            if ((!std::filesystem::exists(own_dlc, ec) || std::filesystem::is_empty(own_dlc, ec)) &&
+                std::filesystem::is_directory(main_dlc, ec)) {
+                REXCVAR_SET(renut_dlc_folder, main_dlc.string());
+            }
         }
         paths.user_data_root = rex::filesystem::GetExecutableFolder() / "user";
         paths.cache_root = paths.user_data_root / "cache_renut";
