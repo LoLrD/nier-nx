@@ -20488,6 +20488,8 @@ constexpr u32 kLevelReadbackSide = 128, kLevelReadbackStride = kLevelReadbackSid
 std::vector<LevelReadback> g_level_readbacks[kFramesInFlight];
 plume::RenderBuffer *g_level_readback_buffer[kFramesInFlight] = {};
 uint64_t g_level_readbacks_done = 0;
+uint64_t g_level_resolve_copies = 0;
+double g_pyramid_means[16] = {};
 
 u32 LevelReadbackTexelBytes(plume::RenderFormat format) {
   switch (format) {
@@ -20570,6 +20572,7 @@ void CompleteLevelReadbacksLocked(uint32_t slot) {
         continue;
       const u32 texel_bytes = LevelReadbackTexelBytes(r.format);
       u32 first = 0;
+      u64 sum = 0;
       for (u32 y = 0; y < r.height; ++y) {
         const u32 hy = std::min(r.host_height - 1, (2 * y + 1) * r.host_height / (2 * r.height));
         for (u32 x = 0; x < r.width; ++x) {
@@ -20584,6 +20587,7 @@ void CompleteLevelReadbacksLocked(uint32_t slot) {
           }
           if (r.swap_red_blue)
             std::swap(c[0], c[2]);
+          sum += u32(c[0]) + u32(c[1]) + u32(c[2]);
           u32 v = u32(c[0]) | u32(c[1]) << 8 | u32(c[2]) << 16 | u32(c[3]) << 24;
           if (!x && !y)
             first = v;
@@ -20603,8 +20607,18 @@ void CompleteLevelReadbacksLocked(uint32_t slot) {
                   "pitch {}, endian {}), texel 0 {:08X}", g_level_readbacks_done, r.level, r.width, r.height,
                   r.host_width, r.host_height, u32(r.format), r.guest_pa, r.x, r.y, r.tiled ? "tiled" : "linear",
                   r.pitch, r.endian, first);
+      if (r.level < 16)
+        g_pyramid_means[r.level] = double(sum) / (3.0 * r.width * r.height);
     }
     buffer->unmap();
+    static auto next_report = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    if (const auto now = std::chrono::steady_clock::now(); now >= next_report) {
+      next_report = now + std::chrono::seconds(10);
+      RGPU_INFO("[nier] luminance pyramid, the last readback's mean by level: 3 {:.1f}, 4 {:.1f}, 5 {:.1f}, 6 {:.1f}, "
+                "7 {:.1f}, 8 {:.1f} ({} resolves into levels copied so far)", g_pyramid_means[3], g_pyramid_means[4],
+                g_pyramid_means[5], g_pyramid_means[6], g_pyramid_means[7], g_pyramid_means[8],
+                g_level_resolve_copies);
+    }
   }
   list.clear();
 }
@@ -25007,6 +25021,25 @@ void ResolveTargetsLocked(const u32 *targets, u32 flags, const ClearRect *source
                            dest_slice, clear_color, clear_depth, clear_stencil);
 }
 
+static void CopyResolveIntoLevelLocked(plume::RenderCommandList *cmd, HostSurface *surface, HostTexture *dest,
+                                       u32 level, const plume::RenderRect &rect, u32 host_x, u32 host_y) {
+  const u32 level_w = std::max(1u, dest->alloc_width >> level);
+  const u32 level_h = std::max(1u, dest->alloc_height >> level);
+  if (host_x >= level_w || host_y >= level_h)
+    return;
+  const plume::RenderBox box(rect.left, rect.top, std::min(rect.right, rect.left + int32_t(level_w - host_x)),
+                             std::min(rect.bottom, rect.top + int32_t(level_h - host_y)));
+  TransitionSurfaceLocked(surface, plume::RenderTextureLayout::COPY_SOURCE);
+  TransitionTextureLocked(dest, plume::RenderTextureLayout::COPY_DEST);
+  cmd->copyTextureRegion(plume::RenderTextureCopyLocation::Subresource(dest->texture.get(), level, 0),
+                         plume::RenderTextureCopyLocation::Subresource(surface->texture.get()), host_x, host_y, 0, &box);
+  if (detail::g_level_resolve_copies++ < 16 || (detail::g_level_resolve_copies & 0xFFF) == 0)
+    RGPU_INFO("[nier] resolve into level {} of {:08X} copied: {}x{} at {},{} of {}x{} (scale {}, the target's {}; "
+              "{} levels; {} so far)", level, dest->guest_va, box.right - box.left, box.bottom - box.top, host_x, host_y,
+              level_w, level_h, dest->scale.code, surface->scale.code, dest->mip_levels,
+              detail::g_level_resolve_copies);
+}
+
 static void ResolveTargetsLockedImpl(const u32 *targets, u32 flags, const ClearRect *source_rect,
                                      u32 dest_texture_va, const d3d::TextureFetchConstant *dest_format,
                                      i32 dest_x, i32 dest_y, u32 dest_level, u32 dest_slice,
@@ -25424,7 +25457,11 @@ static void ResolveTargetsLockedImpl(const u32 *targets, u32 flags, const ClearR
                       surface->width, surface->height, exp_bias, exp_scale,
                       grid_alias || biased_slot != kInvalidDescriptor ? "" : ": not drawable here, copied without it");
         }
-        if (detail::SkipLevelResolveOnHost(dest_level)) {
+        if (dest_level != 0 && dest_level < dest->mip_levels && !multisampled && !fused_from && exp_bias == 0 &&
+            slice == 0 && z == 0 && dest->host_format == surface->format) {
+          CopyResolveIntoLevelLocked(cmd, surface, dest, dest_level, rect, host_x, host_y);
+          dest->resolve_signature = 0;
+        } else if (detail::SkipLevelResolveOnHost(dest_level)) {
           dest->resolve_signature = 0;
         } else if (fused_drawn) {
           // gears-nx (2026-11-20, gears_fused_fp10_resolve; port 507): 7e3 encoded straight into dest.

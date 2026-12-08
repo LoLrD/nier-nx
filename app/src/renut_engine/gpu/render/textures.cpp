@@ -89,6 +89,13 @@ REXCVAR_DEFINE_BOOL(sd_renut_scale_ratio_keys, true, "Renut",
                     "(its LOD range log2 of the ratio) made at the old one was reused, flickering ground textures in "
                     "Sleeping Dogs. false: the code alone, as before")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(nier_resolve_dest_levels, true, "NieR/GPU",
+                    "A 2D colour resolve destination whose texture has mipmaps gets the texture's levels, and a "
+                    "resolve into a level lands in that level (NieR's luminance pyramid for the exposure: 512x512, "
+                    "levels 0-8, each drawn from the level above and resolved into its own). false: one level, the "
+                    "resolves into the others dropped, and the draw of each small level read level 0's whole image: "
+                    "the exposure jumped and the scene flickered")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
 namespace renut::gpu {
 
@@ -1144,6 +1151,10 @@ bool Create(HostTexture &t, const TextureFetch &fetch, bool render_target,
   const uint32_t w = scale.Size((t.width + bs - 1) / bs * bs);
   const uint32_t h = scale.Size((t.height + bs - 1) / bs * bs);
   t.extra_levels = 0;
+  static const bool dest_levels = REXCVAR_GET(nier_resolve_dest_levels);
+  if (dest_levels && render_target && host_levels && t.dimension == TextureDimension::Tex2D && !fetch.Stacked() &&
+      !banjo::renut_gpu::HostMipsOn())
+    t.mip_levels = std::min({fetch.MaxMipLevel() + 1, size_levels, 32 - u32(std::countl_zero(std::max(w, h)))});
   // banjo-nx (2026-10-21, banjo_renut_host_mips): off, no host levels at all (as at 1x and below).
   if (render_target && host_levels && t.dimension == TextureDimension::Tex2D &&
       State().texture_mip_ps && banjo::renut_gpu::HostMipsOn()) {
