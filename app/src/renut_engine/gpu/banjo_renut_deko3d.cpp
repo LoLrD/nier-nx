@@ -37,6 +37,9 @@
 // the zero stream's defaults (keflings_renut_missing_input_w1: w = 1) were meant (they never reach deko3d either way).
 // Port 558 (watchdogs-nx, itsv1eds/watchdogs-nx at 8b9573a9, 2026-12-03): plume's Deko3DOptions::discardClears,
 // warpScratchKB and uamMaxGlslKB (plume_deko3d.h says what each does).
+REXCVAR_DEFINE_STRING(renut_glsl_package, "deko3d_glsl.bin", "Banjo/Renut",
+                      "The installed GLSL package, next to the executable unless a full path")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 REXCVAR_DEFINE_BOOL(banjo_deko3d_discard_clears, true, "Banjo/Renut",
                     "deko3d: a render target renut has just made is cleared (colour 0, depth 1) instead of keeping what "
                     "its memory held: a reused target's old tiles showed through Watch Dogs' and Far Cry 4's menus as "
@@ -246,7 +249,7 @@ Package &Open() {
     static std::vector<uint8_t> beside;
     const uint8_t *base = nullptr;
     size_t size = 0;
-    if (FILE *f = std::fopen(NextToExecutable("deko3d_glsl.bin").string().c_str(), "rb")) {
+    if (FILE *f = std::fopen(NextToExecutable(REXCVAR_GET(renut_glsl_package)).string().c_str(), "rb")) {
       PackageHeader h{};
       std::fseek(f, 0, SEEK_END);
       const long length = std::ftell(f);
@@ -356,7 +359,7 @@ bool ReadAt(FILE *f, long at, std::vector<T> &out, size_t count) {
 InstalledPackage &OpenInstalled() {
   std::call_once(g_installed.once, [] {
     InstalledPackage &p = g_installed;
-    const std::string path = NextToExecutable("deko3d_glsl.bin").string();
+    const std::string path = NextToExecutable(REXCVAR_GET(renut_glsl_package)).string();
     FILE *f = std::fopen(path.c_str(), "rb");
     if (!f) {
       REXLOG_INFO("[deko3d] no installed GLSL package ({}): the NRO's own shaders only", path);

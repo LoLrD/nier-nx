@@ -2876,7 +2876,7 @@ void StartLongLivedThread(void (*fn)(), size_t stack_bytes) {
 
 std::filesystem::path NextToExecutable(const std::string &path) {
   const std::filesystem::path p(path);
-  return p.is_relative() ? rex::filesystem::GetExecutableFolder() / p : p;
+  return p.is_relative() && path.find(":/") == std::string::npos ? rex::filesystem::GetExecutableFolder() / p : p;
 }
 
 

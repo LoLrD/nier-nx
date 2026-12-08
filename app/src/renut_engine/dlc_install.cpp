@@ -171,7 +171,7 @@ void InstallPackages(rex::Runtime *runtime) {
                   "are kept from the game");
     }
     fs::path folder = rex::to_path(REXCVAR_GET(renut_dlc_folder));
-    if (folder.is_relative())
+    if (folder.is_relative() && folder.string().find(":/") == std::string::npos)
         folder = rex::filesystem::GetExecutableFolder() / folder;  // banjo-nx: next to the NRO / exe
     std::error_code ec;
     fs::create_directories(folder, ec);

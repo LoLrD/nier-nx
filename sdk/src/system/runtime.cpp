@@ -316,7 +316,9 @@ bool Runtime::SetupVfs() {
   }
 #endif
 
-  auto abs_game_root = std::filesystem::absolute(game_data_root_);
+  auto abs_game_root = game_data_root_.string().find(":/") != std::string::npos
+                           ? game_data_root_
+                           : std::filesystem::absolute(game_data_root_);
   if (!std::filesystem::exists(abs_game_root)) {
     REXSYS_ERROR("Runtime::SetupVfs: game_data_root does not exist: {}", abs_game_root.string());
     return false;
