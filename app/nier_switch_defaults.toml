@@ -14,6 +14,7 @@ switch_software_keyboard = true
 input_xbox_layout = false
 input_joycon_sideways = false
 input_menu_combo = "L+R+MINUS"
+input_lr_dpad_menus = false
 frame_cap = "30"
 switch_thread_priorities = "@82115FA0=0x2B,@824B2A50=0x2B"
 banjo_show_profiler = false
