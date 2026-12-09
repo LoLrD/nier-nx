@@ -15,7 +15,7 @@ from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
-TITLE_ID = 0x01004E4945550000
+TITLE_ID = 0x01004E4945520000
 ICON_SIZE = 256
 CNMT_APPLICATION = 0x80
 
