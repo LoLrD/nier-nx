@@ -30,8 +30,9 @@ makes the game's part of the Switch package (its files, its shaders) from it on 
 forwarder. Start the game from its icon on the HOME menu once (it prepares the four-core mode), close it, and start it
 again: from then on it runs on four cores.
 
-**Coming from the older nier-nx:** your saves in `switch/nier-nx/nier/` are used as they are. The old `nier.toml` settings
-that no longer exist are ignored.
+**Coming from the older nier-nx:** your saves in `switch/nier-nx/nier/` are used as they are. Its `nier.toml` is replaced
+by the new one at the first start (your language is kept). The old `game_root/`, `marketplace/`, `lang/`, `pgo/`,
+`shaders.bin` and `pipelines.bin` in `switch/nier-nx/` are no longer used and can be deleted.
 
 ## Settings
 
@@ -62,6 +63,13 @@ The release NRO carries no game shader: `BUILD_DIR=app/out/switch-release CONFIG
 -DBANJO_PGO=use -DBANJO_SWITCH_LTO=ON" tools/mac/build_switch.sh`, after `tools/renut_release_shaders.py --keep
 out/nier_nro_shaders.json`. `tools/nier_shader_records.py` tells the installer where each shader is in the player's files.
 The profile in `pgo-inplace/` was recorded on the console; record it again after changing the game's code.
+
+**One NSP with the game inside, for your own console only** (it holds the game: never share it). Unpack the installer's
+zip into `out/nsp_src/`, then `NRO_PATH=romfs:/nier-nx.nro NRO_ARGV=sdmc:/switch/nier-nx/nier-nx-nsp.txt
+PACKER=tools/switch/build_nsp.py tools/mac/build_forwarder.sh` writes `out/nsp/nier-nx.nsp` (about 7 GB, needs your
+console's `prod.keys` in `~/.switch/`). It installs over the older nier-nx's NSP (the same title ID), runs on four cores,
+and keeps saves, settings and the shader cache in `switch/nier-nx/`. A card formatted FAT32 takes no file over 4 GB:
+install it over USB (DBI) instead of copying it to the card.
 [docs/nier-ultimate-notes.md](docs/nier-ultimate-notes.md) has the port's journal, [docs/](docs/README.md) the base's.
 
 ## Credits
