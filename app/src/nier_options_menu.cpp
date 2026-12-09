@@ -17,6 +17,7 @@
 #include <rex/input/input_system.h>
 #include <rex/logging.h>
 #include <rex/ppc.h>
+#include <rex/system/flags.h>
 #include <rex/system/kernel_state.h>
 #include <rex/system/xmemory.h>
 
@@ -51,20 +52,23 @@ constexpr uint16_t kPadStart = 0x0010, kPadA = 0x1000, kPadB = 0x2000;
 constexpr uint32_t kEventA = 1, kEventB = 2, kEventLeft = 4, kEventRight = 8;
 constexpr int kPageGraphics = 1, kPageLanguage = 2;
 constexpr uint32_t kOptionsListState = 1, kOptionsReturnState = 3;
+constexpr uint32_t kXLanguageGerman = 3, kXLanguageFrench = 4;
 
 struct Choice {
   const char* value;
   const char* ru;
   const char* en;
+  const char* fr = nullptr;
+  const char* de = nullptr;
 };
 
 const std::vector<Choice> kFrameCaps = {{"30", "30", "30"}, {"Off", "Выкл", "Off"}};
 const std::vector<Choice> kMsaaLevels = {{"1", "Выкл", "Off"}, {"2", "2x", "2x"}, {"4", "4x", "4x"}};
-const std::vector<Choice> kLanguages = {{"System", "Системный", "System"},
-                                        {"Russian", "Русский", "Русский"},
-                                        {"English", "English", "English"},
-                                        {"French", "Français", "Français"},
-                                        {"German", "Deutsch", "Deutsch"}};
+const std::vector<Choice> kLanguages = {{"System", "Системный", "System", "Système", "System"},
+                                        {"Russian", "Русский", "Russian", "Russe", "Russisch"},
+                                        {"English", "Английский", "English", "Anglais", "Englisch"},
+                                        {"French", "Французский", "French", "Français", "Französisch"},
+                                        {"German", "Немецкий", "German", "Allemand", "Deutsch"}};
 
 struct Row {
   bool back = false;
@@ -124,7 +128,13 @@ bool Russian() {
 
 std::string T(const char* ru, const char* en) { return Russian() ? ru : en; }
 
-std::string Name(const Choice& c) { return T(c.ru, c.en); }
+std::string Name(const Choice& c) {
+  if (Russian()) return c.ru;
+  const uint32_t language = rex::system::EffectiveLanguage();
+  if (language == kXLanguageGerman && c.de) return c.de;
+  if (language == kXLanguageFrench && c.fr) return c.fr;
+  return c.en;
+}
 
 int IndexOf(const std::vector<Choice>& choices, const std::string& value) {
   for (size_t i = 0; i < choices.size(); ++i) {
