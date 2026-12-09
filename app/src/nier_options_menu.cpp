@@ -637,6 +637,27 @@ void Tick(PPCContext& ctx, uint8_t* base) {
 
 namespace nier {
 
+void ReplaceVulkanSettings(const std::filesystem::path& path, std::string_view player_defaults) {
+  std::ifstream in(path, std::ios::binary);
+  if (!in) return;
+  bool vulkan = false;
+  std::string language;
+  for (std::string line; std::getline(in, line);) {
+    if (!line.empty() && line.back() == '\r') line.pop_back();
+    if (IsKeyLine(line, "nier_renderer") || IsKeyLine(line, "nier_pipeline_cache_file")) vulkan = true;
+    if (IsKeyLine(line, "language")) language = line;
+  }
+  in.close();
+  if (!vulkan) return;
+  std::string text(player_defaults);
+  const std::string default_language = "language = \"System\"";
+  if (const size_t at = text.find(default_language); !language.empty() && at != std::string::npos) {
+    text.replace(at, default_language.size(), language);
+  }
+  std::ofstream out(path, std::ios::binary | std::ios::trunc);
+  out << text;
+}
+
 void InstallOptionsMenu(std::filesystem::path config_path) {
   g.config_path = std::move(config_path);
   g.frame_cap = rex::cvar::GetFlagByName("frame_cap") == "30" ? 0 : 1;

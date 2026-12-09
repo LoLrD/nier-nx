@@ -362,6 +362,7 @@ public:
         // The player's settings file. Not renut.toml: the test builds' full one, left on an SD card, would override
         // every built-in setting.
         paths.config_path = rex::filesystem::GetExecutableFolder() / "nier.toml";
+        nier::ReplaceVulkanSettings(paths.config_path, kKatamariPlayerConfig);
 #endif
         if (paths.game_data_root.empty()) {
             const auto folder = rex::filesystem::GetExecutableFolder();
