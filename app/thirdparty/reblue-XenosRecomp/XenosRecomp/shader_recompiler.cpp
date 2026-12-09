@@ -3090,6 +3090,7 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
     }
 
     const be<uint32_t>* code = reinterpret_cast<const be<uint32_t>*>(shaderData + shaderContainer->virtualSize + shader->physicalOffset);
+    const uint32_t codeWords = shader->size / 4;
 
     union
     {
@@ -3283,6 +3284,8 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
             {
                 if ((execSequence >> (2 * n)) & 1)
                     continue;  // a fetch
+                if ((execAddress + n) * 3 + 3 > codeWords)
+                    break;
                 const be<uint32_t>* alu = code + (execAddress + n) * 3;
                 const uint32_t scalarOp = uint32_t(alu[0]) >> 26, vectorOp = (uint32_t(alu[2]) >> 24) & 31;
                 if ((scalarOp >= uint32_t(AluScalarOpcode::SetpEq) && scalarOp <= uint32_t(AluScalarOpcode::SetpRstr)) ||
@@ -3980,6 +3983,8 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
             }
             }
 
+            if ((address + count) * 3 > codeWords)
+                count = address * 3 < codeWords ? (codeWords - address * 3) / 3 : 0;
             auto instructionCode = code + address * 3;
             
             for (uint32_t i = 0; i < count; i++)
