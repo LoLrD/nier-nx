@@ -148,7 +148,7 @@ def main(argv=None):
     parser.add_argument("--output", default=str(ROOT / "out" / "nsp" / "nier-nx.nsp"))
     parser.add_argument("--icon")
     parser.add_argument("--name", default="NieR")
-    parser.add_argument("--version", default="1.0.2")
+    parser.add_argument("--version", default="1.0.3")
     parser.add_argument("--title-id", type=lambda text: int(text, 16), default=TITLE_ID)
     args = parser.parse_args(argv)
     try:

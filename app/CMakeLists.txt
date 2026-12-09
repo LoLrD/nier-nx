@@ -1174,7 +1174,7 @@ if(REXGLUE_PLATFORM_SWITCH)
     rexglue_switch_add_nro(renut
         NAME "${RENUT_GAME_NAME}"
         AUTHOR "LoLrD"
-        VERSION "1.0.2")
+        VERSION "1.0.3")
 endif()
 
 # PC: line tables (CodeView) and a PDB, so the sampling profiler's addresses (nfsmw_perfil_pc) and crashes can be
