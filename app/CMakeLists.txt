@@ -235,6 +235,7 @@ set(RENUT_SOURCES
     src/nier_options_menu.cpp
     src/nier_packaged.cpp
     src/nier_lua_log.cpp
+    src/nier_hevc_movies.cpp
     src/gamer_picture.cpp  # pokersmash-nx (2026-11-25): the gamer picture from a Switch user's icon (keys off here)
     src/shader_prep_screen.cpp  # S4ep2-XBLA-nx: the "Preparing shaders" screen (s4ep2_prepare_shaders_list)
     src/blur_small_alloc.cpp  # blur-nx (2026-11-17, #220; port 151): small C++ allocations per thread (Switch; 32 MB)
@@ -1097,6 +1098,21 @@ if(REXGLUE_PLATFORM_SWITCH)
         target_link_libraries(renut PRIVATE renut_nxvideo)
         target_compile_definitions(renut PRIVATE RENUT_NXVIDEO=1)
         message(STATUS "nxvideo: H.265 / NVDEC movies (devkitPro's switch-ffmpeg with nvtegra)")
+    endif()
+elseif(APPLE)
+    option(RENUT_NXVIDEO "The H.265 movies' decoder on the Mac (tools/mac/nxvideo, Homebrew's FFmpeg)" ON)
+    find_package(PkgConfig QUIET)
+    if(RENUT_NXVIDEO AND PkgConfig_FOUND)
+        pkg_check_modules(NXV_FFMPEG IMPORTED_TARGET libavcodec libavutil)
+        if(NXV_FFMPEG_FOUND)
+            add_library(renut_nxvideo SHARED "${CMAKE_CURRENT_SOURCE_DIR}/../tools/mac/nxvideo/nxvideo_mac.c")
+            target_include_directories(renut_nxvideo BEFORE PRIVATE ${NXV_FFMPEG_INCLUDE_DIRS})
+            target_include_directories(renut_nxvideo PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/../tools/switch/nxvideo")
+            target_link_libraries(renut_nxvideo PRIVATE PkgConfig::NXV_FFMPEG)
+            target_link_libraries(renut PRIVATE renut_nxvideo)
+            target_compile_definitions(renut PRIVATE RENUT_NXVIDEO=1)
+            message(STATUS "nxvideo: H.265 movies on the CPU (Homebrew's FFmpeg ${NXV_FFMPEG_libavcodec_VERSION})")
+        endif()
     endif()
 endif()
 
