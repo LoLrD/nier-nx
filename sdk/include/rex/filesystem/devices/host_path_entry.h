@@ -32,7 +32,8 @@ class HostPathEntry : public Entry {
    * the VFS index keeps it. An entry rebuilt from the index (its listing is compared with the SD's) is made from it,
    * with no stat of a plain NAME beside a stand-in and no read of the stand-in's header.
    */
-  static constexpr uint8_t kIndexLz4Blocks = 1, kIndexXmo = 2, kIndexXmop = 4, kIndexOpusPcm = 8, kIndexSfdHevc = 16;
+  static constexpr uint8_t kIndexLz4Blocks = 1, kIndexXmo = 2, kIndexXmop = 4, kIndexOpusPcm = 8, kIndexSfdHevc = 16,
+                           kIndexAdxOpus = 32;
   struct IndexHint {
     uint8_t kinds = 0;       // the kIndex* flags of a stand-in; 0 for a plain file or a directory
     uint64_t size = 0;       // a stand-in's size as the guest sees it (the size of the file it stands for)
@@ -57,12 +58,13 @@ class HostPathEntry : public Entry {
   // rr6-nx (2026-11-21): host_path_ is a NAME.hevc (rex/filesystem/sfd_hevc.h: a Sofdec movie whose pictures are
   // H.265), shown as NAME with that file's size; opened through OpenSfdHevc, never mapped or written.
   bool sfd_hevc() const { return sfd_hevc_; }
+  bool adx_opus() const { return adx_opus_; }
   // Any of them: the guest's file is made from the host's one (read only, not mapped, its size the one it stands for).
-  bool packed() const { return lz4_blocks_ || xmo_ || xmop_ || opus_pcm_ || sfd_hevc_; }
+  bool packed() const { return lz4_blocks_ || xmo_ || xmop_ || opus_pcm_ || sfd_hevc_ || adx_opus_; }
   // Port 264: those flags as IndexHint's kinds.
   uint8_t index_kinds() const {
     return uint8_t((lz4_blocks_ ? kIndexLz4Blocks : 0) | (xmo_ ? kIndexXmo : 0) | (xmop_ ? kIndexXmop : 0) |
-                   (opus_pcm_ ? kIndexOpusPcm : 0) | (sfd_hevc_ ? kIndexSfdHevc : 0));
+                   (opus_pcm_ ? kIndexOpusPcm : 0) | (sfd_hevc_ ? kIndexSfdHevc : 0) | (adx_opus_ ? kIndexAdxOpus : 0));
   }
   // Port 264: the file's size on the SD (a stand-in's own size, not the size it stands for), which the VFS index
   // compares with the SD's listing.
@@ -127,6 +129,7 @@ class HostPathEntry : public Entry {
   bool xmop_ = false;
   bool opus_pcm_ = false;
   bool sfd_hevc_ = false;
+  bool adx_opus_ = false;
   uint64_t disk_size_ = 0;
 };
 

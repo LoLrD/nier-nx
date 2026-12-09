@@ -28,7 +28,6 @@
 821626F0 Mac profile (prologue): 55 samples, 591 instructions
 8215B9E0 Mac profile (prologue): 54 samples, 85 instructions
 8218A9D0 Mac profile (prologue): 53 samples, 472 instructions
-8250B078 Mac profile (prologue): 53 samples, 326 instructions
 82163088 Mac profile (prologue): 50 samples, 591 instructions
 824E00C8 Mac profile (prologue): 47 samples, 42 instructions
 82142AE8 Mac profile (prologue): 41 samples, 1406 instructions

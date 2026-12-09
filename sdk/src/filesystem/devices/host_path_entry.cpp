@@ -15,6 +15,7 @@
 
 #include <rex/filesystem.h>
 #include <rex/filesystem/device.h>
+#include <rex/filesystem/adx_opus.h>
 #include <rex/filesystem/devices/host_path_device.h>
 #include <rex/filesystem/lz4_blocks.h>
 #include <rex/filesystem/opus_pcm.h>
@@ -205,7 +206,28 @@ HostPathEntry* HostPathEntry::Create(Device* device, Entry* parent,
       REXFS_WARN("{} is not a valid packed .xmop package: left as it is", rex::path_to_utf8(full_path));
     }
   }
-  if (scan && !packed_hevc_name && !packed_xmop_name && file_info.type == rex::filesystem::FileInfo::Type::kFile &&
+  const bool packed_adxo_name =
+      scan && file_info.type == rex::filesystem::FileInfo::Type::kFile && HasLz4BlocksSuffix(name) &&
+      HasAdxOpusSuffix(std::string_view(name).substr(0, name.size() - kLz4BlocksSuffix.size()));
+  bool packed_adxo = false;
+  uint64_t packed_adxo_size = 0;
+  if (packed_adxo_name) {
+    std::filesystem::path plain = full_path;
+    plain.replace_extension();
+    plain.replace_extension();
+    rex::filesystem::FileInfo plain_info;
+    if (rex::filesystem::GetInfo(plain, &plain_info)) {
+      REXFS_WARN("{} and {} are both in the game folder: the plain file is used (delete one of them)",
+                 rex::path_to_utf8(plain), rex::path_to_utf8(full_path));
+    } else if (ReadAdxOpusSize(full_path, &packed_adxo_size)) {
+      packed_adxo = true;
+      name.resize(name.size() - kPackedAdxOpusSuffix.size());
+    } else {
+      REXFS_WARN("{} is not a valid packed .adxo file: left as it is", rex::path_to_utf8(full_path));
+    }
+  }
+  if (scan && !packed_hevc_name && !packed_xmop_name && !packed_adxo_name &&
+      file_info.type == rex::filesystem::FileInfo::Type::kFile &&
       HasLz4BlocksSuffix(name)) {
     std::filesystem::path plain = full_path;
     plain.replace_extension();
@@ -271,6 +293,25 @@ HostPathEntry* HostPathEntry::Create(Device* device, Entry* parent,
       REXFS_WARN("{} is not a valid .hevc movie: left as it is", rex::path_to_utf8(full_path));
     }
   }
+  bool adx_opus = false;
+  if (scan && file_info.type == rex::filesystem::FileInfo::Type::kFile && HasAdxOpusSuffix(name)) {
+    std::filesystem::path plain = full_path;
+    plain.replace_extension();
+    rex::filesystem::FileInfo plain_info;
+    if (rex::filesystem::GetInfo(plain, &plain_info)) {
+      REXFS_WARN("{} and {} are both in the game folder: the plain file is used (delete one of them)",
+                 rex::path_to_utf8(plain), rex::path_to_utf8(full_path));
+    } else if (ReadAdxOpusSize(full_path, &lz4_size)) {
+      adx_opus = true;
+      name.resize(name.size() - kAdxOpusSuffix.size());
+    } else {
+      REXFS_WARN("{} is not a valid .adxo file: left as it is", rex::path_to_utf8(full_path));
+    }
+  }
+  if (packed_adxo) {
+    adx_opus = true;
+    lz4_size = packed_adxo_size;
+  }
   if (packed_hevc) {
     sfd_hevc = true;
     lz4_size = packed_hevc_size;
@@ -285,6 +326,7 @@ HostPathEntry* HostPathEntry::Create(Device* device, Entry* parent,
     xmop = (hint->kinds & kIndexXmop) != 0;
     opus_pcm = (hint->kinds & kIndexOpusPcm) != 0;
     sfd_hevc = (hint->kinds & kIndexSfdHevc) != 0;
+    adx_opus = (hint->kinds & kIndexAdxOpus) != 0;
     lz4_size = hint->size;
     name = hint->guest_name;
   }
@@ -295,8 +337,9 @@ HostPathEntry* HostPathEntry::Create(Device* device, Entry* parent,
   entry->xmop_ = xmop;
   entry->opus_pcm_ = opus_pcm;
   entry->sfd_hevc_ = sfd_hevc;
+  entry->adx_opus_ = adx_opus;
   entry->disk_size_ = disk_size;
-  if (lz4_blocks || xmo || xmop || opus_pcm || sfd_hevc) {
+  if (lz4_blocks || xmo || xmop || opus_pcm || sfd_hevc || adx_opus) {
     file_info.total_size = size_t(lz4_size);
   }
 
@@ -402,6 +445,11 @@ X_STATUS HostPathEntry::Open(uint32_t desired_access, File** out_file) {
     }
   } else if (sfd_hevc_) {
     file_handle = OpenSfdHevc(std::move(file_handle));  // logs why when it is not a valid .hevc movie
+    if (!file_handle) {
+      return X_STATUS_NO_SUCH_FILE;
+    }
+  } else if (adx_opus_) {
+    file_handle = OpenAdxOpus(std::move(file_handle));
     if (!file_handle) {
       return X_STATUS_NO_SUCH_FILE;
     }
@@ -537,6 +585,12 @@ void HostPathEntry::update() {
     } else if (sfd_hevc_) {  // and a .hevc movie
       uint64_t size = 0;
       if (!ReadSfdHevcSize(host_path_, &size)) {
+        return;
+      }
+      file_info.total_size = size_t(size);
+    } else if (adx_opus_) {
+      uint64_t size = 0;
+      if (!ReadAdxOpusSize(host_path_, &size)) {
         return;
       }
       file_info.total_size = size_t(size);

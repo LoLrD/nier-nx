@@ -22,6 +22,7 @@ add_library(rexfilesystem OBJECT
     opus_decoder.cpp  # rr6-nx (2026-11-21): NAME.opcm, raw PCM as Opus (base port 259)
     opus_pcm.cpp
     sfd_hevc.cpp      # rr6-nx (2026-11-21): NAME.hevc[.lz4b], the movies as H.265
+    adx_opus.cpp
     xmo.cpp           # culdcept-nx (2026-11-20) / sasrt-nx (2026-11-21): NAME.xmo / NAME.xmop[.lz4b], XMA as Opus
 )
 add_library(rex::filesystem ALIAS rexfilesystem)

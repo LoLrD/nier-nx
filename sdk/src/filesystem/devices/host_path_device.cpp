@@ -21,6 +21,7 @@
 #include <rex/filesystem/devices/host_path_device.h>
 #include <rex/filesystem/lz4_blocks.h>  // rr6-nx (2026-11-10)
 #include <rex/filesystem/opus_pcm.h>    // rr6-nx (2026-11-21)
+#include <rex/filesystem/adx_opus.h>
 #include <rex/filesystem/sfd_hevc.h>    // rr6-nx (2026-11-21)
 #include <rex/filesystem/xmo.h>         // culdcept-nx / sasrt-nx (2026-11-21)
 #include <rex/logging.h>
@@ -53,7 +54,7 @@ int AnswerRank(const std::string& name) {
   std::string_view n = name;
   const bool packed = HasLz4BlocksSuffix(n);
   if (packed) n.remove_suffix(kLz4BlocksSuffix.size());
-  if (HasOpusPcmSuffix(n) || HasXmoSuffix(n) || HasXmopSuffix(n) || HasSfdHevcSuffix(n)) {
+  if (HasOpusPcmSuffix(n) || HasXmoSuffix(n) || HasXmopSuffix(n) || HasSfdHevcSuffix(n) || HasAdxOpusSuffix(n)) {
     return 0;  // and NAME.hevc.lz4b, NAME.xmop.lz4b
   }
   return packed ? 2 : 1;
@@ -230,7 +231,9 @@ Entry* HostPathDevice::ResolvePath(const std::string_view path) {
       auto found_path = exact_path;
       bool found = false;
       for (const std::string_view suffix :
-           {rex::filesystem::kOpusPcmSuffix, rex::filesystem::kSfdHevcSuffix, rex::filesystem::kPackedSfdHevcSuffix,
+           {rex::filesystem::kOpusPcmSuffix, rex::filesystem::kAdxOpusSuffix, rex::filesystem::kPackedAdxOpusSuffix,
+            rex::filesystem::kSfdHevcSuffix,
+            rex::filesystem::kPackedSfdHevcSuffix,
             rex::filesystem::kXmopSuffix, std::string_view(".xmop.lz4b"), rex::filesystem::kXmoSuffix,
             std::string_view(), rex::filesystem::kLz4BlocksSuffix}) {
         found_path = exact_path;
@@ -273,6 +276,8 @@ Entry* HostPathDevice::ResolvePath(const std::string_view path) {
           name.resize(name.size() - rex::filesystem::kXmopSuffix.size());
         } else if (rex::filesystem::HasSfdHevcSuffix(name)) {  // rr6-nx (2026-11-21): and NAME.hevc[.lz4b]
           name.resize(name.size() - rex::filesystem::kSfdHevcSuffix.size());
+        } else if (rex::filesystem::HasAdxOpusSuffix(name)) {
+          name.resize(name.size() - rex::filesystem::kAdxOpusSuffix.size());
         }
         return rex::string::utf8_equal_case(name, part);
       });
