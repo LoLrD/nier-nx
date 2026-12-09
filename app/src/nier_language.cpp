@@ -27,6 +27,7 @@ constexpr uint32_t kXLanguageRussian = 12;
 }  // namespace
 
 void SelectLanguagePack() {
+  if (packaged::Active()) REXCVAR_SET(nier_language_dir, std::string());
   if (!REXCVAR_GET(nier_language_dir).empty() || rex::system::EffectiveLanguage() != kXLanguageRussian) {
     return;
   }
