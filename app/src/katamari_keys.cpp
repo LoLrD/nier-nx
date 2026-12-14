@@ -16,8 +16,14 @@
 
 #include "profiler/profiler.h"
 #include "renut_engine/display_sync.h"
+#include "renut_engine/limiter_spin.h"  // port 698
 
 // N&B's XAudio natives (its reverb and sample-rate converter at N&B's addresses).
+// Port 698 (Street12-NX v0.91.0): see renut_engine/limiter_spin.h.
+REXCVAR_DEFINE_BOOL(renut_limiter_spin_hint, false, "Nuts&Bolts/Performance",
+                    "The frame limiter's last 50 us before a release spin on the CPU's yield hint, not 400 us of kernel yields "
+                    "(65,000 syscalls a second at a 30 fps cap). false: as before. Read at start")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 REXCVAR_DEFINE_BOOL(banjo_native_reverb, false, "Katamari/Not built", "N&B's native XAudio reverb (not in this port)")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 REXCVAR_DEFINE_BOOL(banjo_native_reverb_verify, false, "Katamari/Not built", "Verify mode of the above (not in this port)")
@@ -90,13 +96,20 @@ int BlurFrameCapNow() {
   return setting < 0 ? g_game_interval_fps.load(std::memory_order_relaxed) : setting;
 }
 
+// Port 742 (blacklight_reswitch; renut_lsfg_low_latency): the rate LSFG holds the game to (30, 25 or 20; 0: none), from
+// lsfg_present.cpp at each frame it shows. A port with a limiter of its own takes this and the line that reads it.
+std::atomic<int> g_renut_lsfg_hold_fps{0};
+
 void renutFrameLimit() {
   using clock = std::chrono::steady_clock;
   static const int configured = FrameCapSetting();
   const int live = g_frame_cap_live.load(std::memory_order_relaxed);
-  const int fps = live >= 0 ? live
-                  : (live == -2 || configured < 0) ? g_game_interval_fps.load(std::memory_order_relaxed)  // "Game"
-                                                   : configured;
+  int fps = live >= 0 ? live
+            : (live == -2 || configured < 0) ? g_game_interval_fps.load(std::memory_order_relaxed)  // "Game"
+                                             : configured;
+  // Port 742: LSFG's 25 x2 / 20 x2, the game at that rate at most (a lower cap stays).
+  if (const int held = g_renut_lsfg_hold_fps.load(std::memory_order_relaxed); held > 0 && (fps <= 0 || fps > held))
+    fps = held;
   // pacman-nx (2026-11-03, pacman_vblank_display_sync, futari-nx's): with no frame cap the display's refresh starts the
   // game's next frame (display_sync.h). The game's speed follows its frames.
   if (fps <= 0) {
@@ -115,7 +128,8 @@ void renutFrameLimit() {
   const clock::time_point wait_start = clock::now();
   clock::time_point now = wait_start;
   const auto frame = std::chrono::duration_cast<clock::duration>(std::chrono::duration<double>(1.0 / fps));
-  constexpr auto kTail = std::chrono::microseconds(400);
+  const bool spin_hint = renut::limiter::SpinHintOn();  // port 698
+  const auto kTail = renut::limiter::Tail(spin_hint);
   const auto wait_until = [&](clock::time_point target) {
     for (;;) {
       now = clock::now();
@@ -124,7 +138,7 @@ void renutFrameLimit() {
       if (target - now > kTail)
         std::this_thread::sleep_for(target - now - kTail);
       else
-        std::this_thread::yield();
+        renut::limiter::SpinPause(spin_hint);
     }
   };
   bool anchored = false;

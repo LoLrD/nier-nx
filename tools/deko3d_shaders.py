@@ -20,8 +20,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import deko3d_glsl  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SPIRV_CROSS = os.path.join(ROOT, 'out', 'deko3d_tools', 'spirv-cross-build', 'spirv-cross.exe')
-UAM = os.path.join(ROOT, 'out', 'deko3d_tools', 'uam-build', 'uam.exe')
+# Port 637 (nier-nx, its Mac build): the tools' names without .exe off Windows.
+SPIRV_CROSS = os.path.join(ROOT, 'out', 'deko3d_tools', 'spirv-cross-build', 'spirv-cross' + ('.exe' if os.name == 'nt' else ''))
+UAM = os.path.join(ROOT, 'out', 'deko3d_tools', 'uam-build', 'uam' + ('.exe' if os.name == 'nt' else ''))
 NO_UAM = False
 UAM_TIMEOUT = 0  # renut-ultimate: none unless --uam-timeout (ssasr-nx used 120)
 

@@ -52,7 +52,7 @@
 82539A88 XThread50B8: PC 0.22 % of busy samples (1068 samples, windows 1-7); rank 38
 8271FAD0 XThread4B10: PC 0.20 % of busy samples (978 samples, windows 1-7); rank 39
 824D42A0 XThread4B10: PC 0.20 % of busy samples (974 samples, windows 1-7); rank 40
-822889D8 Main XThread: PC 0.15 % of busy samples (739 samples, windows 1-7); rank 41
+822889D8 closure=24000 member=4800 Main XThread: PC 0.15 % of busy samples (739 samples, windows 1-7); rank 41 (game-code idea 27: closure 1 -> 12 members; PGO 1.69 % of the arc activity)
 8274F128 XThread4B10: PC 0.15 % of busy samples (736 samples, windows 1-7); rank 42
 8270FE40 XThread4B10: PC 0.14 % of busy samples (693 samples, windows 1-7); rank 43
 82536478 XThread50B8: PC 0.13 % of busy samples (643 samples, windows 1-7); rank 44

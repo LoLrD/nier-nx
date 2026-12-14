@@ -475,6 +475,10 @@ namespace plume {
     };
 
     struct Deko3DCommandSemaphore : RenderCommandSemaphore {
+        // pgr4-nx (2026-12-07, Deko3DAcquireImageOnCpu): a swap chain image taken on the CPU; the queue waits for its
+        // fence at the next submission that waits on this semaphore (executeCommandLists), whichever thread makes it.
+        DkFence fence{};
+        bool pending = false;
     };
 
     struct Deko3DFramebuffer : RenderFramebuffer {
@@ -651,6 +655,11 @@ namespace plume {
         void copyTexture(const RenderTexture *dstTexture, const RenderTexture *srcTexture) override;
         void resolveTexture(const RenderTexture *dstTexture, const RenderTexture *srcTexture) override;
         void resolveTextureRegion(const RenderTexture *dstTexture, uint32_t dstX, uint32_t dstY, const RenderTexture *srcTexture, const RenderRect *srcRect, RenderResolveMode resolveMode) override;
+        // pgr4-nx (2026-12-11): the 2D engine's scaled blit of src's (0, 0, srcW, srcH) onto dst's (0, 0, dstW, dstH),
+        // filtered linearly or by the nearest texel (Deko3DBlitScaled).
+        void blitScaled(const RenderTexture *dst, const RenderTexture *src, uint32_t srcW, uint32_t srcH, uint32_t dstW, uint32_t dstH, bool linear);
+        // pgr4-nx (2026-12-11): resolveTexture into one layer of dst (Deko3DResolveLayer).
+        void resolveTextureLayer(const RenderTexture *dst, uint32_t layer, const RenderTexture *src);
         void buildBottomLevelAS(const RenderAccelerationStructure *dstAccelerationStructure, RenderBufferReference scratchBuffer, const RenderBottomLevelASBuildInfo &buildInfo) override;
         void buildTopLevelAS(const RenderAccelerationStructure *dstAccelerationStructure, RenderBufferReference scratchBuffer, RenderBufferReference instancesBuffer, const RenderTopLevelASBuildInfo &buildInfo) override;
         void discardTexture(const RenderTexture *texture) override;
@@ -844,6 +853,11 @@ namespace plume {
         };
         std::vector<CachedBlock> targetCache;
         uint64_t targetCacheBytes = 0;
+        // Port 699 (Street12-NX; Deko3DTargetPeakSizes; heapMutex): the largest set of dedicated targets alive at once
+        std::vector<uint32_t> targetPeak;
+        uint64_t targetPeakBytes = 0;
+        bool targetPeakNew = false;
+        void preloadTargets(std::vector<uint32_t> sizes, uint64_t maxBytes);
         // blur-nx (2026-11-18, for 1 % lows, every port; Deko3DSetImageSpareChunk): a thread that makes the image heap's
         // next shared chunk ahead, so a texture that finds no room takes a ready chunk instead of making a 32 MB block
         // where it is (20-38 ms on Blur's console, 4-5 times a race, on the thread creating the texture with heapMutex
@@ -1078,6 +1092,11 @@ namespace plume {
     void Deko3DSetStorageImage(RenderDescriptorSet *set, uint32_t descriptorIndex, const RenderTexture *texture);
     void Deko3DBindComputeImage(RenderCommandList *commandList, uint32_t binding, const RenderDescriptorSet *set,
                                 uint32_t descriptorIndex);
+    // pgr4-nx (2026-12-07, pgr4_present_cpu_acquire): the swap chain's next image taken without the queue
+    // (dkSwapchainAcquireImage, the CPU half of dkQueueAcquireImage), so the calling thread need not own the queue; the
+    // queue waits for the image's fence at the next submission that waits on 'semaphore' (executeCommandLists), in the
+    // queue order dkQueueAcquireImage's wait had when made just before that submission. False when no image was given.
+    bool Deko3DAcquireImageOnCpu(RenderSwapChain *swapChain, RenderCommandSemaphore *semaphore, uint32_t *textureIndex);
     // ssasr-nx (2026-12-01, the Sunshine Tour shader work): a pixel shader's preshader program (Deko3DShaderUsage::
     // preProgram; null when it has none). Its words: Deko3DPreSlot (a slot's start: arg 0 a float result, 1 a 32-bit
     // integer or bool) or an operation, the opcode in bits 0-7 and its argument in bits 8-31 (P: register << 2 | the
@@ -1180,10 +1199,21 @@ namespace plume {
     // texture words are those of its last run (default true); and the 64-byte lines of the CPU copy of the shared
     // constants (Deko3DSetSharedWords) the renderer changed (bit i = line i).
     void Deko3DSetTextureSkip(bool on);
+    // pgr4-nx (2026-12-10, core 3's host threads; A/B 602): bindTextures asks for each newly bound texture's object (its
+    // epochs, which the marking writes) as soon as its handle is known (the stage sets it at each command run).
+    void Deko3DSetMarkPrefetch(bool on);
+    // pgr4-nx (2026-12-11, the upscale, renut's banjo_renut_upscale_filter 4): Deko3DCommandList::blitScaled on 'cmd'.
+    void Deko3DBlitScaled(RenderCommandList *cmd, const RenderTexture *dst, const RenderTexture *src, uint32_t srcW, uint32_t srcH,
+                          uint32_t dstW, uint32_t dstH, bool linear);
+    // pgr4-nx (2026-12-11, MSAA resolves): Deko3DCommandList::resolveTextureLayer on 'cmd': a whole resolve of src into
+    // one layer of dst (a cube face), as resolveTexture into layer 0.
+    void Deko3DResolveLayer(RenderCommandList *cmd, const RenderTexture *dst, uint32_t layer, const RenderTexture *src);
     void Deko3DSharedLinesWritten(RenderCommandList *commandList, uint32_t lines);
     // katamari-nx (2026-10-30): fragment-stage textures bound by descriptor slot (sampler 0), bindings first.., for a
     // host pipeline whose shader declares them bound (tools/deko3d_glsl.py: host shaders' multisampled textures,
     // dk_ms_b<k>); the stage's tracked handles are forgotten, so the next pipeline with bound textures binds its own.
+    // pgr4-nx (2026-12-11): a slot's bits 20 up are its sampler's descriptor slot (0: the linear clamp one, as before):
+    // the utility shaders tools/deko3d_host_shader.py --bound makes bound (dk_b0..dk_b2) take their push's sampler.
     bool Deko3DBindFragmentTextures(RenderCommandList *commandList, uint32_t first, const uint32_t *slots, uint32_t count);
     bool Deko3DPushUniformSlow(RenderCommandList *commandList, uint64_t address, uint32_t uboSize, uint32_t offset,
                                const void *data, uint32_t size);
@@ -1306,6 +1336,15 @@ namespace plume {
     // fable2-nx (2026-11-17): retired images reused by new textures of the same layout, up to this many MB kept (0: off).
     void Deko3DSetImagePoolMb(uint32_t mb);
     uint64_t Deko3DReleaseEmptyImageChunks();
+    // Port 699 (Street12-NX v0.91.0, 2026-12-05; GPL-3.0): the match start's stutter (~30 dedicated target blocks made in its first
+    // frames, 20-80 ms each on the console, on the render thread with the image heap's lock held). Deko3DTrackTargetPeak(true)
+    // notes the largest set of dedicated targets alive at once (off: nothing is noted); Deko3DTargetPeakSizes gives its sizes
+    // when it grew since the last call (the application keeps them); Deko3DPreloadTargetBlocks makes those blocks ahead on a
+    // background thread at the next start, into the target block cache (its cap, and at most maxBytes; none while the heap's
+    // room is short), so a first match takes them as later ones did. False: no device yet (the sizes are kept).
+    void Deko3DTrackTargetPeak(bool on);
+    bool Deko3DTargetPeakSizes(std::vector<uint32_t> &sizes, uint64_t &bytes);
+    bool Deko3DPreloadTargetBlocks(std::vector<uint32_t> &sizes, uint64_t maxBytes);
     // sasrt-nx (2026-11-11, the stutter hunt: a dynamic-resolution step made ~33 dedicated blocks in one frame, ~2.5 ms
     // each, and destroyed the old ones two frames later): an emptied dedicated target's block stays, up to this many
     // MB in all, for the next target of its size or up to an eighth smaller; given back with the empty image chunks
@@ -1329,7 +1368,9 @@ namespace plume {
     extern std::atomic<int> g_deko3dProvisionalPipelines;
     extern bool g_deko3dProvisionalCount;
     void Deko3DSetProvisionalCount(bool on);
-    inline bool Deko3DRefreshPipeline(RenderPipeline *pipeline) {
+    // pgr4-nx (2026-12-09, the inlining pass): always inline (GCC called it out of line from FastDrawLocked: 76
+    // bytes, 0.44 % of PGR4's line-bench render thread in e95).
+    [[gnu::always_inline]] inline bool Deko3DRefreshPipeline(RenderPipeline *pipeline) {
         if (g_deko3dProvisionalCount && g_deko3dProvisionalPipelines.load(std::memory_order_relaxed) == 0)
             return false;  // none is provisional: the answer the pipeline's flag would give
         auto *p = static_cast<Deko3DPipeline *>(pipeline);
@@ -1389,6 +1430,9 @@ namespace plume {
         // decompresses a compressed one at every present (a full-screen pass), and the scan-out writes every pixel of a
         // game frame, which compresses no better. The same pixels either way.
         bool swapchainCompression = true;
+        // Port 750 (blacklight_reswitch, 2026-12-05): the compute jobs the queue keeps room for (DkQueueMaker::
+        // maxConcurrentComputeJobs); 0: deko3d's own default, 128.
+        uint32_t maxComputeJobs = 0;
         // ssasr-nx (2026-12-01): the swapchain's images also usable as storage images (a compute scan-out writes them).
         bool swapchainLoadStore = false;
         bool depthCompression = false;
@@ -1425,6 +1469,12 @@ namespace plume {
         // priority and core and before plume reads its priority back; null: unnamed. The app's (renut_name_host_threads).
         void (*nameThread)(const char *name) = nullptr;
         int compilePriority = 0;
+        // Port 591 (Theft4-NX U45, ffaa3ac): only a compile a drawing thread waits for (CompileJob::drawWaits) lends the
+        // waiter's priority to the uam thread. Theft4's console run: the pipeline prebuild worker (0x3B, a thread that
+        // draws nothing) lent its priority to 13 s compiles on core 3, where the game's path thread (0x3B, core 3 only:
+        // Horizon does not time-slice equal priorities) never ran while holding a critical section the audio update and
+        // then the main thread waited for: freezes of 1-8 s. false: every blocking compile lends, as before.
+        bool compileLendDrawOnly = true;
         // banjo-nx (2026-10-23): the share of its core (percent) background compiles may use: after each one the uam
         // thread rests in proportion (a compile a thread waits for ends the rest). An application's lowest priority
         // is the game threads' own (0x3B), so a lower one for the uam thread is refused and it shared the core half

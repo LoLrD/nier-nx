@@ -97,6 +97,9 @@ REXCVAR_DEFINE_STRING(renut_pipeline_list, "pipeline_list.bin", "Nuts&Bolts/Grap
 
 namespace renut::gpu {
 
+// pgr4-nx (2026-12-09): see PrebuildEpochLocked (pipeline.h). On a line of its own: the render thread reads it at every
+// fast draw, and the prebuild workers write it; in e113 it shared a line with the pipeline map (g_pipelines).
+alignas(64) std::atomic<uint64_t> g_prebuild_epoch{0};
 namespace {
 
 struct CachedPipeline {
@@ -143,8 +146,8 @@ inline uint64_t PipelineMemoHash(const PipelineKey &key) {
 }
 
 inline uint32_t PipelineMemoSet(uint64_t h) { return uint32_t((h ^ (h >> 31) ^ (h >> 47)) & (kPipelineMemoSets - 1)); }
-// banjo-nx (2026-10-18): bumped each time a prebuild job is done (any thread).
-std::atomic<uint64_t> g_prebuild_epoch{0};
+// banjo-nx (2026-10-18): bumped each time a prebuild job is done (any thread). pgr4-nx (2026-12-09): renut::gpu's
+// g_prebuild_epoch (pipeline.h), out of this namespace, so PrebuildEpochLocked inlines.
 // banjo-nx (2026-10-18), render thread: specialised keys a worker is building, with the generic pipeline their draws
 // take and the g_prebuild_epoch they were last asked at. Until a job is done, a draw of such a key takes the generic
 // pipeline here instead of locking the prebuild queue and searching it again (package 33's first run: hundreds of
@@ -628,11 +631,28 @@ std::unique_ptr<plume::RenderPipeline> Build(const PipelineKey &key, const Pipel
   // shaders without a discard do not have it and get no define). 2026-10-20: a stencil test that writes nothing (write
   // mask 0, or every op of both faces KEEP: bits 11-19 front, 23-31 back with bit 7) counts as no stencil writes; the
   // early tests only skip the shader for pixels the tests would have dropped after it (no occlusion queries here).
-  if (key.pixel_shader && banjo::renut_gpu::EarlyZOn() && !(dc & 4u)) {
+  // Port 751 (Project G.E.C.K., its fo3_early_opaque; renut_early_depth_shaders): also where the draw writes depth, for
+  // a listed pixel shader that cannot discard in this draw (render/draw.cpp EarlyDepthBit: sasrt_words[34] bit 5), with
+  // none of the discards the shaders are given here: the alpha test off (alpha_func 8 is ALWAYS + 1; 0, not known, does
+  // not count), no blend skip, no alpha to coverage, no vertex kill on the pixel stage.
+  bool early_listed = (key.sasrt_words[34] & 0x20u) && key.alpha_func == 8 && !key.blend_skip && !key.alpha_to_coverage;
+#if defined(PLUME_DEKO3D)
+  if (early_listed && banjo::renut_gpu::VsKillAndOn() && !key.rectangle_list && !key.point_sprite &&
+      plume::Deko3DShaderWritesVertexKill(inputs.vertex_shader))
+    early_listed = false;
+#endif
+  if (key.pixel_shader && banjo::renut_gpu::EarlyZOn() && (!(dc & 4u) || early_listed)) {
     const bool stencil_ops = ((dc >> 11) & 0x1FF) != 0 || ((dc & 0x80) && ((dc >> 23) & 0x1FF) != 0);
     const bool stencil_writes = (dc & 1u) && ((key.stencil_ref_mask >> 16) & 0xFF) != 0 && stencil_ops;
-    if (!stencil_writes)
+    if (!stencil_writes) {
       spec[spec_count++] = plume::RenderSpecConstant(909, 1);
+      if (dc & 4u) {
+        static std::atomic<uint32_t> logged{0};
+        if (logged.fetch_add(1, std::memory_order_relaxed) < 8)
+          RGPU_INFO("[renut] depth tested before PS {:016X}, which writes depth (renut_early_depth_shaders; depth "
+                    "control {:08X})", static_cast<const ShaderCacheEntry *>(key.pixel_shader)->hash, dc);
+      }
+    }
   }
   // banjo-nx (2026-10-19, GPU, A/B): the listed pixel shaders compiled with 32 GPRs at most (constant 910).
   // (key.reserved bit 1: the off half of the in-run A/B, banjo_renut_ab_target 16.)
@@ -1654,7 +1674,6 @@ uint64_t PipelineLookupsLocked() { return g_pipeline_lookups; }
 // banjo-nx (2026-10-27, render thread night): relaxed, not acquire: read at every fast draw (an LDAR each), and a late
 // view of a new epoch only keeps a draw on the pipeline it had (the generic one) a little longer; GetPipelineLocked's own
 // lock orders the cache it reads once the epoch is seen.
-uint64_t PrebuildEpochLocked() { return g_prebuild_epoch.load(std::memory_order_relaxed); }
 
 // banjo-nx (2026-10-28, per-draw night): see render/pipeline.h.
 bool g_last_lookup_provisional = false;

@@ -452,6 +452,12 @@ static constexpr std::pair<DeclUsage, size_t> INTERPOLATORS[] =
 #if RENUT_INTERPOLATOR_TANGENT1
     { DeclUsage::Tangent, 1 },
 #endif
+    // Port 609 (kanelynch-nx, 2026-12-05): COLOR2-4, last (renut_interpolators.h; the geometry shaders pass them too).
+#if RENUT_INTERPOLATOR_COLOR2_4
+    { DeclUsage::Color, 2 },
+    { DeclUsage::Color, 3 },
+    { DeclUsage::Color, 4 },
+#endif
 #endif
 };
 
@@ -1167,6 +1173,48 @@ static bool SdExportSplitLanes() {
     return on;
 }
 
+// Port 612 (f3-nx v1.0.2, YottaImoto/F3NX 5c276b60, its shader_recompiler.cpp of 2026-12-07; Xenia's translators,
+// spirv_shader_translator_alu.cpp / dxbc_shader_translator_alu.cpp): the Xenos multiplies as Shader Model 3 does, 0 times
+// anything is 0, infinity and NaN included, in MUL, MAD, DP2ADD / DP3 / DP4 (each product), MULs, MUL_PREV, MULsc and
+// MUL_PREV2. The plain IEEE products gave NaN where the console gives 0: a zero vector normalised (0 * rsq(0) = 0 * inf)
+// drew Fallout 3's faces black and its blur spread them. MUL_PREV2 (pow's middle step, log -> mul -> exp) also gives
+// -FLT_MAX as the Xenos does when the previous result is -FLT_MAX or not finite, or src.b is not finite or <= 0. An operand
+// times itself keeps its plain form (0 * 0 = 0, inf * inf = inf).
+// The translator writes renutXMul(a, b) and renutXDot(a, b) (shader_common.h). For deko3d they are the plain product and
+// dot, and uam compiles every float multiply with Maxwell's own form of the rule (FMUL.FMZ / FFMA.FMZ, uam patch 14,
+// renut_deko3d_uam_mul_zero_wins): no instruction more and the GLSL as before (F3NX's selects grew Katamari's package
+// 8.2 % and cost a compare and a select a product). Elsewhere (Vulkan's SPIR-V, D3D12's DXIL: no such mode) the compare
+// and select. RENUT_RECOMP_XENOS_MUL in the translator's environment: unset (or anything else) that; "select" the compare
+// and select for deko3d too (RENUT_XENOS_MUL_SELECT ahead of shader_common.h: for a uam without patch 14); "0" the plain
+// IEEE products everywhere, every shader's text as before.
+enum class XenosMulMode { kOff, kMacros, kSelect };
+static XenosMulMode XenosMul_Mode() {
+    static const XenosMulMode mode = [] {
+        const char* v = std::getenv("RENUT_RECOMP_XENOS_MUL");
+        if (v != nullptr && v[0] == '0')
+            return XenosMulMode::kOff;
+        if (v != nullptr && std::string_view(v) == "select")
+            return XenosMulMode::kSelect;
+        return XenosMulMode::kMacros;
+    }();
+    return mode;
+}
+static bool XenosMulOn() { return XenosMul_Mode() != XenosMulMode::kOff; }
+
+// The product a * b in the Xenos' rule (a plain product for a == b or with the switch off).
+static std::string XenosMul(const std::string& a, const std::string& b) {
+    if (!XenosMulOn() || a == b)
+        return fmt::format("{} * {}", a, b);
+    return fmt::format("renutXMul({}, {})", a, b);
+}
+
+// dot(a, b) in the Xenos' rule, each product's (a plain dot for a == b).
+static std::string XenosDot(const std::string& a, const std::string& b) {
+    if (!XenosMulOn() || a == b)
+        return fmt::format("dot({}, {})", a, b);
+    return fmt::format("renutXDot({}, {})", a, b);
+}
+
 void ShaderRecompiler::recompile(const AluInstruction& instr)
 {
 #ifdef RENUT_RECOMP
@@ -1712,8 +1760,8 @@ void ShaderRecompiler::recompile(const AluInstruction& instr)
             print("{} + {}", op(VECTOR_0), op(VECTOR_1));
             break;
 
-        case AluVectorOpcode::Mul:
-            print("{} * {}", op(VECTOR_0), op(VECTOR_1));
+        case AluVectorOpcode::Mul:  // port 612: 0 * anything = 0 (XenosMul)
+            out += XenosMul(op(VECTOR_0), op(VECTOR_1));
             break;
 
         // banjo-nx (2026-10-17, from banjo-nx's translator): the Xenos has no move; the assembler writes MAX dst, src,
@@ -1760,8 +1808,8 @@ void ShaderRecompiler::recompile(const AluInstruction& instr)
             print("floor({})", op(VECTOR_0));
             break;
 
-        case AluVectorOpcode::Mad:
-            print("{} * {} + {}", op(VECTOR_0), op(VECTOR_1), op(VECTOR_2));
+        case AluVectorOpcode::Mad:  // port 612: as Mul
+            print("{} + {}", XenosMul(op(VECTOR_0), op(VECTOR_1)), op(VECTOR_2));
             break;
 
         case AluVectorOpcode::CndEq:
@@ -1776,13 +1824,13 @@ void ShaderRecompiler::recompile(const AluInstruction& instr)
             print("select({} > 0.0, {}, {})", op(VECTOR_0), op(VECTOR_1), op(VECTOR_2));
             break;
 
-        case AluVectorOpcode::Dp4:
+        case AluVectorOpcode::Dp4:  // port 612: each product as Mul's (XenosDot)
         case AluVectorOpcode::Dp3:
-            print("dot({}, {})", op(VECTOR_0), op(VECTOR_1));
+            out += XenosDot(op(VECTOR_0), op(VECTOR_1));
             break;
 
         case AluVectorOpcode::Dp2Add:
-            print("dot({}, {}) + {}", op(VECTOR_0), op(VECTOR_1), op(VECTOR_2));
+            print("{} + {}", XenosDot(op(VECTOR_0), op(VECTOR_1)), op(VECTOR_2));
             break;
 
         case AluVectorOpcode::Cube:
@@ -1929,13 +1977,22 @@ void ShaderRecompiler::recompile(const AluInstruction& instr)
             print("{} + ps", op(SCALAR_0));
             break;
 
-        case AluScalarOpcode::Muls:
-            print("{} * {}", op(SCALAR_0), op(SCALAR_1));
+        case AluScalarOpcode::Muls:  // port 612: 0 * anything = 0 (XenosMul)
+            out += XenosMul(op(SCALAR_0), op(SCALAR_1));
             break;
 
         case AluScalarOpcode::MulsPrev:
+            out += XenosMul(op(SCALAR_0), "ps");
+            break;
+
+        // Port 612: MUL_PREV2 as the Xenos has it: -FLT_MAX when the previous result is -FLT_MAX or not finite, or src.b is
+        // not finite or <= 0; else src.a * ps (0 * anything = 0).
         case AluScalarOpcode::MulsPrev2:
-            print("{} * ps", op(SCALAR_0));
+            if (XenosMulOn())
+                print("select(or(or(ps == -FLT_MAX, !isfinite(ps)), or(!isfinite({0}), ({0}) <= 0.0)), -FLT_MAX, {1})",
+                      op(SCALAR_1), XenosMul(op(SCALAR_0), "ps"));
+            else
+                print("{} * ps", op(SCALAR_0));
             break;
 
         // banjo-nx: the scalar move, as above.
@@ -2083,9 +2140,9 @@ void ShaderRecompiler::recompile(const AluInstruction& instr)
             print("{}sqrt({}){}", RoundOpen(), op(SCALAR_0), RoundClose());  // port 590
             break;
 
-        case AluScalarOpcode::Mulsc0:
+        case AluScalarOpcode::Mulsc0:  // port 612: 0 * anything = 0 (XenosMul)
         case AluScalarOpcode::Mulsc1:
-            print("{} * {}", op(SCALAR_CONSTANT_0), op(SCALAR_CONSTANT_1));
+            out += XenosMul(op(SCALAR_CONSTANT_0), op(SCALAR_CONSTANT_1));
             break;
 
         case AluScalarOpcode::Addsc0:
@@ -2364,6 +2421,22 @@ void ShaderRecompiler::recompileConstants(const uint8_t* shaderData)
 // dmc_devil-nx (DMC-11, dmc_renut_target_wide_alpha): DMC_TARGET_WIDE_ALPHA=1 in the translator's environment defines
 // it ahead of shader_common.h in every shader, whose banjoTrim then leaves the alpha of constant 927's bits 4-7 targets
 // unclamped. Unset: every shader's text as before.
+// Port 684 (prototype-nx, 2026-11-28; OFF): RENUT_RECOMP_PRECISE_POS=1 in the translator's environment makes the vertex
+// shader's position `precise`. Games draw a Z pre-pass with one vertex shader and the colour pass with another and test
+// depth EQUAL; on the Xenos the same microcode operations give the same bits in both. Without precise, DXC (and the
+// drivers after it) fuse multiplies and adds into FMAs, or reorder them, differently in each shader, the last bit of the
+// depth differs and the colour draw fails its test (a port: a car and a barricade drawn in the clear colour). precise
+// keeps each operation that feeds oPos as written (DXIL precise, SPIR-V NoContraction, GLSL precise). Off by default: it
+// changes every vertex shader's text (a new shader cache and DKSH rebuild) and can cost speed; a game with the fault
+// turns it on. Unset or 0: every shader's text as before.
+static bool PrecisePosition() {
+    static const bool on = [] {
+        const char* v = std::getenv("RENUT_RECOMP_PRECISE_POS");
+        return v != nullptr && v[0] == '1';
+    }();
+    return on;
+}
+
 static bool DmcTargetWideAlpha() {
     static const bool on = [] {
         const char* v = std::getenv("DMC_TARGET_WIDE_ALPHA");
@@ -2390,6 +2463,8 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
         out += "#define DMC_TARGET_WIDE_ALPHA 1\n";  // dmc_devil-nx: shader_common.h's banjoTrim
     if (const uint32_t t = TranscendentalTruncateBits())  // port 590: shader_common.h's renutRoundMantissa
         out += fmt::format("#define RENUT_TRANSCENDENTAL_TRUNCATE_BITS {}u\n", t);
+    if (XenosMul_Mode() == XenosMulMode::kSelect)  // port 612: shader_common.h's renutXMul / renutXDot as selects
+        out += "#define RENUT_XENOS_MUL_SELECT 1\n";
     out += CUBE_SLOTS_PLACEHOLDER;  // pgr3-nx: RENUT_CUBE_SLOTS or nothing, decided at the end (see there)
     out += include;
     out += '\n';
@@ -2764,6 +2839,11 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
                 }
             }
             assert(locatedInput);
+            // Port 609 (kanelynch-nx, 2026-12-04): which element has no row (the assert is gone in a release build, and
+            // DXC only says "partial explicit stage input location assignment").
+            if (!locatedInput)
+                fprintf(stderr, "renut_vertex_input_without_location: %s%u\n",
+                    USAGE_SEMANTICS[uint32_t(vertexElement.usage)], uint32_t(vertexElement.usageIndex));
 
             println("in {0} i{1}{2} : {3}{2},", usageType, USAGE_VARIABLES[uint32_t(vertexElement.usage)],
                 uint32_t(vertexElement.usageIndex), USAGE_SEMANTICS[uint32_t(vertexElement.usage)]);
@@ -2784,7 +2864,7 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
         out += "\tin uint iInstanceId : SV_InstanceID,\n";
     #endif
 
-        out += "\tout float4 oPos : SV_Position";
+        out += PrecisePosition() ? "\tout precise float4 oPos : SV_Position" : "\tout float4 oPos : SV_Position";  // port 684
 
         for (auto& [usage, usageIndex] : INTERPOLATORS)
             print(",\n\tout float4 o{0}{1} : {2}{1}", USAGE_VARIABLES[uint32_t(usage)], usageIndex, USAGE_SEMANTICS[uint32_t(usage)]);

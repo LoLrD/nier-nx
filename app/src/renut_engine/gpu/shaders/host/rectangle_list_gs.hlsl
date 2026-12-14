@@ -29,6 +29,9 @@ struct Vertex
 #if RENUT_INTERPOLATOR_TANGENT1  // port 576 (pgr4-nx): XenosRecomp's TANGENT1 interpolator, after POSITION2: up one more
     float4 tangent1 : TANGENT1;
 #endif
+#if RENUT_INTERPOLATOR_COLOR2_4  // port 609 (kanelynch-nx): XenosRecomp's COLOR2-4, after TANGENT1
+    float4 color2_4[3] : COLOR2;
+#endif
     float2 pointCoord : POINTCOORD;
     float pointSize : POINTSIZE;
     // renut-ultimate (the user clip plane, every vertex shader writes it): passed through, so the GPU clips the sprite with it.
@@ -55,6 +58,9 @@ struct OutVertex
 #if RENUT_INTERPOLATOR_TANGENT1  // port 576
     float4 tangent1 : TANGENT1;
 #endif
+#if RENUT_INTERPOLATOR_COLOR2_4  // port 609 (kanelynch-nx): XenosRecomp's COLOR2-4, after TANGENT1
+    float4 color2_4[3] : COLOR2;
+#endif
     float2 pointCoord : POINTCOORD;
     float pointSize : POINTSIZE;
 };
@@ -73,13 +79,26 @@ OutVertex Out(Vertex v)
 #if RENUT_INTERPOLATOR_TANGENT1  // port 576
     o.tangent1 = v.tangent1;
 #endif
+#if RENUT_INTERPOLATOR_COLOR2_4  // port 609
+    o.color2_4 = v.color2_4;
+#endif
     o.pointCoord = v.pointCoord;
     o.pointSize = v.pointSize;
     return o;
 }
 #else
 typedef Vertex OutVertex;
+#if defined(BANJO_DEKO3D) && defined(RENUT_DEKO3D_RECT_CLIP_ONE)
+// Port 689 (prototype-nx, 2026-11-28; OFF, a compile-time define): uam (Mesa's nv50 back end) failed ("Error compiling
+// program: -4") on a geometry shader that reads gl_in[].gl_ClipDistance of all three vertices (Opposite below does);
+// any two compile. With RENUT_DEKO3D_RECT_CLIP_ONE this variant writes a clip distance of +1 (nothing clipped) instead of
+// the vertex shader's: a rectangle list drawn under a user clip plane is drawn whole on deko3d, the same every time. The
+// PC keeps the vertex shader's distances. Not verified on this base's console builds: turn it on only for a port whose
+// rectangle_list_gs does not compile in uam.
+Vertex Out(Vertex v) { v.clipDistance = 1.0; return v; }
+#else
 Vertex Out(Vertex v) { return v; }
+#endif
 #endif
 
 // a + b - c for every output: the corner across the diagonal a-b from c.
@@ -99,6 +118,10 @@ Vertex Opposite(Vertex a, Vertex b, Vertex c)
     d.position2 = a.position2 + b.position2 - c.position2;
 #if RENUT_INTERPOLATOR_TANGENT1  // port 576
     d.tangent1 = a.tangent1 + b.tangent1 - c.tangent1;
+#endif
+#if RENUT_INTERPOLATOR_COLOR2_4  // port 609
+    [unroll] for (uint m = 0; m < 3; ++m)
+        d.color2_4[m] = a.color2_4[m] + b.color2_4[m] - c.color2_4[m];
 #endif
     d.pointCoord = a.pointCoord + b.pointCoord - c.pointCoord;
     d.pointSize = a.pointSize + b.pointSize - c.pointSize;

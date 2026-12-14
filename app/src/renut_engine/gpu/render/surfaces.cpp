@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>  // banjo-nx (2026-10-28): dynamic resolution
+#include <cmath>  // port 719: std::isfinite
 #include <numeric>
 #include <string>
 #include <mutex>  // blur-nx (2026-11-10, port 76; its key 215): g_stack_headers_mutex
@@ -337,6 +338,7 @@ bool BuildTarget(HostSurface &surface, const d3d::SurfaceDesc &desc, uint32_t mi
   surface.width = std::max(d3d::SurfaceWidth(surface.size_word), min_width);
   surface.height = std::max(d3d::SurfaceHeight(surface.size_word), min_height);
   surface.scale = scale;
+  surface.rr_open = surface.rr_live;  // pgr4-nx (A/B 509): a whole union of the old size is not one of this size
   std::fill(std::begin(surface.profile_labels), std::end(surface.profile_labels), UINT32_MAX);
   const uint32_t host_width = surface.scale.Size(surface.width);
   const uint32_t host_height = surface.scale.Size(surface.height);
@@ -547,6 +549,17 @@ REXCVAR_DEFINE_INT32(sasrt_retire_current_idle_frames, 1800, "SASRT/Graphics",
                      "next use); 0 keeps them unless memory is low")
     .range(0, 1000000)
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+// Port 593 (Theft4-NX U44, fa808f3, its t4_drs_keep_sets): Theft4's console run had 46 height changes in ~5 minutes,
+// and each move to a height whose set was gone made its targets again on the render thread (deko3d memory blocks of 5-10
+// ms each, once 242 ms): a set that was neither the 3D's nor its previous one went sasrt_retire_stale_frames (8) frames
+// after the move. With this on, while dynamic resolution acts and memory is not low, the sets of the codes the range
+// uses (2, 4, 6) are kept as the 3D's own set is (sasrt_retire_current_idle_frames). A code given another height
+// releases its targets there and then (CodeForHeightLocked), so a kept set is always at its code's current height.
+REXCVAR_DEFINE_BOOL(renut_dynamic_keep_sets, true, "Renut",
+                    "banjo_renut_dynamic_resolution: keep the render targets of the range's heights (scale codes 2, 4, "
+                    "6) while memory is not low, as the 3D's own set is, instead of releasing a set 8 frames after the "
+                    "height moves on (each return then made it again on the render thread). false: as before")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
 // sasrt-nx 1.0.1 (2026-11-24): see the dynamic resolution's start in the latch below. Off in the base (on in SASRT,
 // where it does nothing now: SASRT 1.0.1's docked range ends at 720, where the climb starts anyway).
@@ -575,6 +588,10 @@ void RetireIdleTargetsLocked(bool emergency = false) {
   // while memory is low, targets of the 3D's or the HUD's own scale go too after 900 frames (30 s) unused (a menu's or a
   // cutscene's targets during a race); made again at their next use.
   const bool low = banjo::renut_gpu::MemoryLow();
+  // Port 593 (renut_dynamic_keep_sets): the range's sets kept while dynamic resolution acts (not when memory is low or in
+  // an emergency: those release them as before).
+  static const bool keep_drs = REXCVAR_GET(renut_dynamic_keep_sets);
+  const bool drs_keep_on = keep_drs && !low && !emergency && g_dynamic_active.load(std::memory_order_relaxed) > 0;
   for (auto &[key, surface] : g_targets) {
     if (!surface || !surface->texture)
       continue;
@@ -583,14 +600,17 @@ void RetireIdleTargetsLocked(bool emergency = false) {
     if (surface->scale == g_resolution_scale)
       current_bytes += target_bytes;  // sasrt_dynamic_up_memory's figure
     const bool current = surface->scale == g_resolution_scale || surface->scale == g_ui_scale;
+    const uint32_t code = surface->scale.code;  // port 593
+    const bool drs_set = drs_keep_on && !current &&
+                         (code == 2u || code == RenderScale::kHandheldCode || code == RenderScale::kDockedCode);
     // sasrt_retire_current_idle_frames: the 3D's and the HUD's own scale's targets too after that long unused whatever
-    // memory says (900 frames when low)
-    if (current && !low && current_idle <= 0)
+    // memory says (900 frames when low); port 593: the range's kept sets the same
+    if ((current || drs_set) && !low && current_idle <= 0)
       continue;
     // sasrt_retire_stale_sets: the 3D's previous set keeps 'idle' (not in an emergency, nor while memory is low); any
     // other set 'stale'
-    int32_t limit = current ? (low ? std::max(idle, 900) : current_idle) : idle;
-    if (!current && stale_sets && (emergency || low || !(surface->scale == g_prev_resolution_scale)))
+    int32_t limit = current ? (low ? std::max(idle, 900) : current_idle) : drs_set ? std::max(idle, current_idle) : idle;
+    if (!current && !drs_set && stale_sets && (emergency || low || !(surface->scale == g_prev_resolution_scale)))
       limit = emergency ? 4 : stale;
     if (g_sasrt_frames - surface->sasrt_used_frame < uint64_t(limit))
       continue;
@@ -1033,17 +1053,80 @@ REXCVAR_DEFINE_BOOL(sasrt_dynamic_up_one_step, true, "Nuts&Bolts/Graphics",
                     "from sasrt-nx)")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
+// Port 593 (Theft4-NX U45, 93e5710, its t4_drs_game_frames_only): see NoteGpuFrameForDynamicResolution.
+REXCVAR_DEFINE_BOOL(renut_dynamic_game_frames_only, true, "Renut",
+                    "banjo_renut_dynamic_resolution averages only the GPU frames that carry a new game frame (a "
+                    "D3DDevice_Swap since the last): while the game stalls, the renderer's repeated presents (~1 ms of "
+                    "GPU each) took the average down and the height to the range's top, where the GPU then cost 41-43 ms "
+                    "a frame for seconds after the stall (Theft4-NX's console). false: every GPU frame, as before")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+// Port 593 (Theft4-NX U40, 06ef979, its t4_drs_cpu_mode): Theft4's GTA IV waits 37-40 % of its game-thread frame on
+// its own render thread and workers, and the game thread's time leaves out only its fence waits: the CPU-aware budget
+// became ~55 ms against a 49 ms GPU and the height never stepped down (with the render thread's time alone it went to
+// 540 lines, GPU 48.8 -> 43.2 ms, the frame 9.6 % shorter). Read once a frame (the game menu may change it).
+REXCVAR_DEFINE_INT32(renut_dynamic_cpu_side, -1, "Renut",
+                     "banjo_renut_dynamic_resolution's CPU side: -1 sasrt_dynamic_cpu_aware's (the larger of the render "
+                     "thread's busy time and the game thread's frame less its fence waits), 0 none (the GPU budget "
+                     "alone), 1 the render thread's busy time only (a game whose own thread waits on its workers)")
+    .range(-1, 1);
 // sasrt-nx (2026-11-09 night, SASRT's run mem12; port 58): see the step-up branch below.
 REXCVAR_DEFINE_BOOL(sasrt_dynamic_up_memory, true, "SASRT/Graphics",
                     "banjo_renut_dynamic_resolution: a step up only when the heap and the GPU region have its set of "
                     "targets free above sasrt_memory_low_mb (the 3D's set now times the pixel ratio)")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
+// Port 617 (f3-nx v1.0.1 / v1.0.2, YottaImoto/F3NX 5c276b60, its surfaces.cpp; its player: "fps rises slowly, as if the
+// resolution changes slowly"): a frame over the budget waited 5 s after the last change before the height went down, and
+// went down only to the height predicted to just fit (the pixel ratio's prediction is optimistic: often over again,
+// another 5 s), and the moving average took about half a second to follow a change of scene. All three settable; the
+// defaults are the behaviour before (F3NX sets 0.5 s, true and 0.15).
+REXCVAR_DEFINE_DOUBLE(banjo_renut_dynamic_down_s, 5.0, "Nuts&Bolts/Graphics",
+                      "banjo_renut_dynamic_resolution: seconds since the last change before a frame time over the "
+                      "budget takes the height down (0.5 to 60)")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(banjo_renut_dynamic_down_to_room, false, "Nuts&Bolts/Graphics",
+                    "banjo_renut_dynamic_resolution: a step down goes to the highest height predicted under the step-up "
+                    "limit (the budget less sasrt_dynamic_up_room_ms), not under the budget itself: one step down "
+                    "instead of two, and no step straight back up")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_DOUBLE(banjo_renut_dynamic_average_weight, 0.06, "Nuts&Bolts/Graphics",
+                      "banjo_renut_dynamic_resolution: the weight of each frame's GPU time in the moving average the "
+                      "height is chosen by (0.01 to 0.5; 0.06 follows a change of scene in about half a second at 30 "
+                      "fps, 0.15 in about a fifth)")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+// Port 719 (FNV-NX v1.1, its 6b932cf, from F3NX 1.0.1's controller): the controller starts again when dynamic resolution
+// comes back on (rr6-nx's menu switch, a port's own) and at a change of mode (docked, handheld): the moving average
+// (GPU and CPU side) restarts at the frame, and the hold before a change counts from then. Before, the average carried
+// the other mode's frames, or those from before the switch went off, for seconds. false: as before (the mode change
+// only restarts the hold before a step up).
+REXCVAR_DEFINE_BOOL(renut_dynamic_restart, true, "Renut",
+                    "banjo_renut_dynamic_resolution: the moving average and the hold start again when dynamic "
+                    "resolution comes back on and at a change of mode. false: they carry on from before, as before")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+
 void NoteGpuFrameForDynamicResolution(double gpu_ms) {
   const int mode = g_dynamic_docked ? 1 : 0;
   const int count = g_dynamic_active.load(std::memory_order_relaxed);  // rr6-nx (2026-11-22): 0 while its switch is off
-  if (count < 2 || gpu_ms <= 0.0)
+  static const bool restart = REXCVAR_GET(renut_dynamic_restart);  // port 719
+  static bool was_active = false;
+  if (count < 2) {
+    was_active = false;
     return;
+  }
+  // Port 719: a time that is not a number would stay in the average for good.
+  if (!std::isfinite(gpu_ms) || gpu_ms <= 0.0)
+    return;
+  // Port 593 (renut_dynamic_game_frames_only): a GPU frame with no game frame since the last one (a repeated present
+  // while the game is stopped) says nothing about the 3D's cost. A port whose game frames are not counted (0 so far:
+  // no D3DDevice_Swap) averages every GPU frame, as before.
+  static const bool game_frames_only = REXCVAR_GET(renut_dynamic_game_frames_only);
+  if (game_frames_only) {
+    static uint64_t last_game_frames = 0;
+    const uint64_t game_frames = frame_stats::GameFrames();
+    if (game_frames != 0 && game_frames == last_game_frames)
+      return;
+    last_game_frames = game_frames;
+  }
   // banjo-nx (2026-10-28): up after banjo_renut_dynamic_up_s in a row of fitting, 1 s by default (the user: "be
   // aggressive"). h9 had 20 s, after a loading screen's light frames took the city's 540 to 720 for 12 s (each change
   // makes a set of targets); the h10 GPU region is what keeps that memory in check now.
@@ -1052,12 +1135,18 @@ void NoteGpuFrameForDynamicResolution(double gpu_ms) {
   static std::chrono::steady_clock::time_point last_change = std::chrono::steady_clock::now();
   static std::chrono::steady_clock::time_point fits_since = last_change;
   static int last_mode = mode;
-  average = average > 0.0 ? average * 0.94 + gpu_ms * 0.06 : gpu_ms;
+  // Port 617 (banjo_renut_dynamic_average_weight): the weight of this frame, 0.06 as before.
+  static const double weight = std::clamp(double(REXCVAR_GET(banjo_renut_dynamic_average_weight)), 0.01, 0.5);
   const auto now = std::chrono::steady_clock::now();
-  if (mode != last_mode) {  // a change of mode starts again at its 720 end (see above): its own hold
+  const bool reset = restart && (!was_active || mode != last_mode);  // port 719
+  was_active = true;
+  if (mode != last_mode || reset) {  // a change of mode starts again at its 720 end (see above): its own hold
     last_mode = mode;
     fits_since = now;
+    if (reset)
+      last_change = now;
   }
+  average = average > 0.0 && !reset ? average * (1.0 - weight) + gpu_ms * weight : gpu_ms;
   const double since = std::chrono::duration<double>(now - last_change).count();
   const int step = std::clamp(g_dynamic_step.load(), 0, count - 1);
   const int32_t *heights = g_dynamic_steps[mode];
@@ -1065,10 +1154,14 @@ void NoteGpuFrameForDynamicResolution(double gpu_ms) {
   double budget = DynamicGpuMs();
   // sasrt-nx (2026-11-09, sasrt_dynamic_cpu_aware; port 52): the CPU side's time a frame, when longer, as the budget.
   static const bool cpu_aware = REXCVAR_GET(sasrt_dynamic_cpu_aware);
-  if (cpu_aware) {
+  const int32_t cpu_mode = REXCVAR_GET(renut_dynamic_cpu_side);  // port 593 (Theft4-NX U40)
+  if (cpu_mode == 1 || (cpu_mode < 0 && cpu_aware)) {
     static double cpu_average = 0.0;
+    if (reset)
+      cpu_average = 0.0;  // port 719
     const frame_stats::Snapshot fs = frame_stats::Get();
-    const double cpu_side = std::max(fs.render_thread_known ? fs.render_thread_ms : 0.0, fs.cpu_ms);
+    const double render_side = fs.render_thread_known ? fs.render_thread_ms : 0.0;
+    const double cpu_side = cpu_mode == 1 ? render_side : std::max(render_side, fs.cpu_ms);
     if (cpu_side > 0.0)
       cpu_average = cpu_average > 0.0 ? cpu_average * 0.94 + cpu_side * 0.06 : cpu_side;
     budget = std::max(budget, cpu_average);
@@ -1082,6 +1175,7 @@ void NoteGpuFrameForDynamicResolution(double gpu_ms) {
     return average * r * r;
   };
   int next = step;
+  static const double down_s = std::clamp(double(REXCVAR_GET(banjo_renut_dynamic_down_s)), 0.5, 60.0);  // port 617
   const int32_t test = DynamicTestSeconds();
   if (test > 0) {
     // The test walks the steps one at a time, up to an end and back.
@@ -1094,10 +1188,14 @@ void NoteGpuFrameForDynamicResolution(double gpu_ms) {
   } else if (step > 0 && banjo::renut_gpu::MemoryCritical() &&
              (since >= 2.0 || g_dynamic_emergency_step.exchange(false, std::memory_order_relaxed))) {
     next = step - 1;  // sasrt-nx (2026-11-09, sasrt_memory_governor; port 58): a smaller set of targets for the heap
-  } else if (step > 0 && since >= 5.0 && average > budget) {
+  } else if (step > 0 && since >= down_s && average > budget) {  // port 617: banjo_renut_dynamic_down_s, 5 s as before
+    // Port 617 (banjo_renut_dynamic_down_to_room): under the step-up limit, so the step down has the room a step up
+    // asks for (the budget when that limit is not above 0).
+    static const bool down_to_room = REXCVAR_GET(banjo_renut_dynamic_down_to_room);
+    const double down_limit = down_to_room && up_limit > 0.0 ? up_limit : budget;
     next = 0;
     for (int s = step - 1; s >= 0; --s) {
-      if (predicted(s) <= budget) {
+      if (predicted(s) <= down_limit) {
         next = s;
         break;
       }
@@ -1406,9 +1504,10 @@ inline bool StackVa(u32 va) { return va >= 0x70000000u && va < 0x80000000u; }
 // surface's layout when it is bound (SetRenderTarget / SetDepthStencilSurface write RB_SURFACE_INFO and RB_COLOR_INFO).
 // With the key on, every bound surface's header is kept as it was at its bind (NoteSurfaceHeader) and captured with each
 // operation (CaptureStackHeaders), not only the stack's (blur_renut_stack_surface_headers). Off: as before.
-bool AllSurfaceHeadersOn() {
+RENUT_SWITCH_HOT(AllSurfaceHeadersOn, ::banjo::renut_gpu::kDsAllSurfaceHeaders)  // pgr4-nx (2026-12-09, the inlining pass)
+bool AllSurfaceHeadersOn_slow_() {
   static const bool on = REXCVAR_GET(banjo_renut_all_surface_headers);
-  return on;
+  return ::banjo::renut_gpu::DrawSwitchFill(::banjo::renut_gpu::kDsAllSurfaceHeaders, on);
 }
 inline bool CapturedHeaderVa(u32 va) { return AllSurfaceHeadersOn() || StackVa(va); }
 
@@ -1600,7 +1699,7 @@ void CaptureStackHeaders(const u8 *device, StackHeaderSet &out) {
   }
 }
 
-void SetReplayStackHeaders(const StackHeaderSet *set) { g_replay_stack_headers = set; }
+// (SetReplayStackHeaders: inline in surfaces.h since 2026-12-09)
 
 // Port 458 (2026-11-30): see surfaces.h.
 bool CapturedSurfaceDescLocked(u32 surface_va, d3d::SurfaceDesc &out) {
@@ -1807,6 +1906,7 @@ HostSurface *MakeUiTarget(UiTarget &u, HostSurface *scene) {
   ui->format = scene->format;
   ui->samples = scene->samples;
   ui->writes = 0;
+  ui->rr_open = ui->rr_live;  // pgr4-nx (A/B 509): a whole union of the old size is not one of this size
   std::fill(std::begin(ui->profile_labels), std::end(ui->profile_labels), UINT32_MAX);
   const uint32_t host_width = ui->scale.Size(ui->width), host_height = ui->scale.Size(ui->height);
   plume::RenderDevice *device = Video::Device();
@@ -2126,9 +2226,7 @@ uint32_t SurfaceStencilSlotLocked(HostSurface *surface) {
   return slot;
 }
 
-void TransitionSurfaceLocked(HostSurface *surface, plume::RenderTextureLayout layout) {
-  if (!surface || !surface->texture || surface->layout == layout)
-    return;
+void TransitionSurfaceSlowLocked(HostSurface *surface, plume::RenderTextureLayout layout) {  // (surfaces.h)
   if (surface->depth) [[unlikely]]
     UiDepthPartialBeforeTransitionLocked(surface, layout);  // ssasr-nx (2026-12-01, ssasr_ui_depth_partial)
   ++g_layout_epoch;  // banjo-nx (2026-10-26, render/textures.h)
