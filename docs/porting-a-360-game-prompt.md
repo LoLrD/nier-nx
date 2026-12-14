@@ -81,7 +81,9 @@ The work, in order
 1. Code generation and the PC port. Set up the project from the base's structure (CMake, the SDK, tools, the
    post-codegen passes). Take out what belongs to Katamari first: its function addresses and hooks
    (app/src/katamari_keys.cpp and the hook files), app/src/cpu/hot's lists, hand.txt and natives,
-   app/indirect_promotions.txt, pgo/ and pgo-inplace/, its icon, its tomls and their generator
+   app/indirect_promotions.txt, app/indirect_no_cache.txt, app/config/hot_edges.txt and hot_functions.txt (game-code
+   batch 1's lists from Katamari's runs), out/hot_insns.json and out/hot_entries.json, pgo/ and pgo-inplace/, its
+   icon, its tomls and their generator
    (tools/make_katamari_tomls.py, app/katamari_switch*.toml, dist/switch/katamari-nx) and its DLC pack list (stale
    addresses also block copies: see "Stale mentions" in optimising-functions.md). The renderer's D3D natives hold two
    of Katamari's data addresses as well, app/src/renut_engine/gpu/d3d/hooks/resource.cpp `kGameNoLargePagesVa` and
@@ -128,7 +130,8 @@ The work, in order
      real load: N; 0 differences" (the forms this build has; step 7 b's BLUR_NX_R1_ASSUME and j's SSASR_CALL_RELOADS
      change the code generation and are checked again there), and the indirect call census (one line a call site):
      `python tools/indirect_promotions.py --census <every scene's file> --gen app/generated` makes this game's
-     app/indirect_promotions.txt (Katamari's was taken out above; step 6).
+     app/indirect_promotions.txt (Katamari's was taken out above; step 6), and `python tools/indirect_no_cache.py
+     <file> --out app/indirect_no_cache.txt` its polymorphic sites (game-code idea 72).
    - The audio: "[audio] channels with sound" (step 5's stereo check, its first half: which of the six channels the
      game fills).
    - The threading keys (ports 401-404): the script's "Threading keys" line, from the "[census] runtime calls" and
@@ -159,7 +162,15 @@ The work, in order
    whose shader the build lacks, so areas nobody played show invisible objects (S4ep1-nx 0.5.0 shipped 97 of the 282 in
    Sonic 4's data.cpk). Before the first Renut build, list the argument registers each hooked D3D function reads in the
    generated code and compare them with the hook's signature: an LTCG-linked Direct3D drops constant arguments (Sonic
-   4's CreateDevice and Present take none; docs/xdk-notes.md). Check where the game reads its controller: banjo_late_input
+   4's CreateDevice and Present take none; docs/xdk-notes.md). A D3D function the game calls and no hook covers runs the
+   XDK's own body on Renut's device (N+'s level editor stopped in BeginIndexedVertices). Grep the codegen's log for
+   "WARNING unhooked_d3d_check": the game links D3DVertexDeclaration_GetDeclaration, whose hook the base has but every port
+   binds itself. Unhooked, the game reads an Xbox object Renut does not make, and the fault looks like a broken shader
+   (Project Gotham Racing 3's striped car lights, in DLC cars only). After adding any hook run tools/post_codegen.py again:
+   the callers' calls are direct by then and would pass it by. When the picture breaks and a
+   hook is suspected, a build with RENUT_HOOK_BISECT=ON (CMake) switches single hooks off by key (renut_hooks_off,
+   renut_hooks_only): halve the list. When the GPU limits the frame, look at the heaviest world pixel shaders: one that
+   discards only below a constant (its material alpha) goes into renut_early_depth_shaders (docs/off-by-default.md). Check where the game reads its controller: banjo_late_input
    (on) delays the first read after each Swap and assumes it happens on the thread that swaps; Sonic 4 reads on a
    frame thread of its own, and ran at a quarter speed until it was off. The base's defaults to settle for this game:
    - SMAA is on (banjo_renut_smaa) but runs only right after the draw whose pixel shader is in
@@ -211,11 +222,73 @@ The work, in order
      and the PC's profiler now, the console when I send a log), with tools/localize_native.py and
      tools/switch_hot_bulk.py --merge, then further eligible functions in batches, watching NRO size, free heap and build
      time. Profile in Ryujinx as well as on the PC, because we are optimising for ARM.
-   - Hand-write a function only from console profile data, past the guide's gate, with the evidence recorded in hand.txt.
-     A PC or Ryujinx profile never qualifies, however clear it looks, so expect no hand-written natives until I send a
-     console profile.
+   - Take every hand-written native the library already has for this game, before writing any of your own. natives/ holds
+     the natives of every port so far, by game, XDK build and function, and the aim is to use as many of them as
+     possible: each one is a hot function already solved. Run
+     `python tools/natives_find.py out/renut_image.bin --xdk <build> --csv out/natives_found.csv`: it lists every
+     library native whose original function is in this game's code, with its address here (ports that had none of their
+     own found 7 to 14). Then:
+     - Put in every match marked "found", and every "check by hand" one whose instructions do match.
+     - Go on to the functions it lists as "not matched, nearest": the C runtime, Direct3D and XAudio2 code every game
+       links. Find each in this game, compare the instructions with the nearest build's, and adapt its native.
+     - Look through the same engine's and the same developer's other games in natives.csv for functions this game shares.
+     They need no console profile first (their evidence is in natives.csv), but each goes in the way natives/README.md
+     says and is verified as below: the guard, and 0 differences with counts showing it ran. One that fails a check or
+     that a console A/B shows to be slower comes out, and the notes say why. Report how many the library offered, how
+     many went in and why each of the others did not. (The user, 2026-12-12.)
+   - Write a new one only from console profile data, past the guide's gate, with the evidence recorded in hand.txt. A PC
+     or Ryujinx profile never qualifies, however clear it looks, so expect no new natives, beyond the library's, until I
+     send a console profile.
+   - Short of the target frame rate on the console: when a console test shows the game below its target frame rate,
+     new hand-written natives are no longer optional. Write them, from that console profile and past the guide's gate, for
+     the hot functions of the game thread that limits the frame, until at least 10 % of that thread's CPU time on the
+     console is in native functions: `python tools/profile_by_thread.py PROFILE ELF`, that thread's samples in the
+     hand-written natives (hand.txt's functions, the library's included) against all of its samples. Each one verified as below and kept only
+     after a console A/B; measure the share again from a new console profile after each batch. (The user, 2026-12-11.)
    Verify each against the generated code before it is on (tools/run_pc_verify.ps1: 0 differences, with the counts showing
    it was reached; a guard build with banjo_hot_poison_dead on shows a wrong liveness claim the guard cannot see).
+   - The fourth core, when the port has it and a second heavy game thread limits the frame: `switch_thread_cores =
+     "<its name>=0xF@3"` (every core, the fourth preferred), never that core alone, and `switch_overlay_own_thread = true` beside it
+     (docs/xdk-notes.md, XDK 2.0.2135; port 758, off by default: 25.0 -> 27.7 fps in NFSMW). Console A/B, two runs of each.
+   - This game's memory predictor. Read docs/memory-predictor.md and do its "Making a game's rules", "Fitting it to a
+     game's patterns" and "Checking on the console", step by step; the commands are there. Game code waits for memory
+     for a good part of its time on the Switch (the main thread of Katamari 43 %, of PGR4 26 %: the most there is to win),
+     and the predictor asks for the data before the game does: Katamari's main thread -28 % with batch 3, most of it from
+     this. Each game needs its own rules, found on the PC by a search, and the predictor itself fitted to its code:
+     - First delete app/src/cpu/hot/prefetch_ahead.txt and silent_stores.txt: the base's are addresses in Beautiful Katamari's code.
+     - Once the game plays on the PC: record three busy places with a -DRENUT_MISS_CENSUS=ON build, look at the share
+       each thread waits (`python tools/miss_left.py` without --rules), run the search on them, then post_codegen and the Switch
+       build. The first search takes about an hour, nearly all of it the machine's.
+     - Then edit the predictor to fit this game: the search alone is not enough (the user, 2026-12-13). Its kinds of rule were made for
+       Katamari's code patterns, and this game walks its data its own way. `python tools/miss_left.py` lists what the limiting thread
+       still waits for and the pattern behind each wait. Read those functions, change or add kinds of rule that match them
+       (tools/prefetch_ahead.py, miss_replay.cpp and prefetch_tune.py, each with its test), search again, and repeat until as many
+       waits as possible are gone: the guide's "Fitting it to a game's patterns" has the table of patterns, the steps and when to stop.
+     - Keep the rules, and each new kind, only if a console A/B, two runs of each build, shows the limiting thread's CPU time over the
+       whole scene falling by more than two runs of one build differ. A kind that works goes to the base with its test.
+   - Game-code batch 1's per-game data (docs/game-code-ideas.md; its ideas are on in the base and read these
+     files, each optional: without one its ideas change nothing). Make each from this game's own runs:
+     - The counted run: a PC run of the scenes this port measures with `--banjo_hot_count=true`, then
+       `python tools/hot_insns.py` (out/hot_insns.json and out/hot_entries.json: ideas 113 and 117) before the next
+       post_codegen, and again after every change to the copies (the counts belong to the copies' block maps).
+     - The indirect calls, refilled: a census (step 1's --banjo_diag_indirect_census) of the build that
+       already has the promotions sees only their misses, so merge, never replace:
+       `python tools/indirect_promotions.py --census <file> --gen app/generated --min-single 90 --merge
+       app/indirect_promotions.txt --out app/indirect_promotions.txt` (ideas 74, 112, 128: every old promotion
+       stays), and `python tools/indirect_no_cache.py <file> --out app/indirect_no_cache.txt` (idea 72: the
+       polymorphic sites without the one-entry cache).
+     - From a console PGO run (the .gcda files in pgo-inplace/, step 9's instrumented build):
+       `python tools/pgo_hot_edges.py pgo-inplace --out app/config/hot_edges.txt` (idea 71: the busy leaves copied
+       into their callers), `python tools/hot_layout.py --make-list-pgo pgo-inplace --out
+       app/config/hot_functions.txt` (idea 67: the generated functions the run entered, together), and
+       `python tools/switch_hot_bulk.py --pgo pgo-inplace --write app/src/cpu/hot/localized_bulk.txt --merge`
+       (ideas 23-25, 121, 139: callers of copies, busy functions still without one). post_codegen reads
+       pgo-inplace/ itself (idea 25's cold copies, idea 95's closure order). Each of these changes the generated
+       code, so the training run a release ships with comes after them (step 9).
+     - After each: the PC verify and poison runs, tools/tests/localize_inlined_cap_test.py, and the Switch build's
+       time (minutes; hours mean members inlined inside members multiplied: game-code-ideas.md's "Bugs").
+       Batch 1's four measured-slower parts stay off (ideas 70, 98, 127, 142: docs/off-by-default.md section 18)
+       unless this game's own console A/B says otherwise.
 7. The not-exact switches, each only after its census on this game's own race (docs/off-by-default.md sections 4, 7 and
    13; rebasing-a-port-prompt.md step 6 has the method in full). Every one is off in the base. The PC build counts what
    each would change while it runs the exact forms (banjo_diag_runtime_census = true: the "[census]" lines every 10 s),
@@ -309,7 +382,10 @@ The work, in order
         above 0 with those calls, it confirms the case. Above 0 without them (Beautiful Katamari: 8-30 in 3 of 13
         windows) is the base handing a Set to a later waiter, usually the higher-priority one Horizon wakes first:
         harmless for a job queue, so it stays off unless a guest thread is seen stuck in a wait. With more than one
-        thread blocked a release wakes them all: the console A/B checks that costs nothing.
+        thread blocked a release wakes them all: the console A/B checks that costs nothing. Measured both ways
+        (2026-12-08): Kane & Lynch, which pulses, gained (its pulse 16.3 % -> 1.1 % of its main thread); Beautiful
+        Katamari, which does not, lost in Ryujinx (its 3D save screen 49-55 fps on against 60 off: its threads
+        waited more, its CPU lower). So no pulses in the census: leave it off.
       - CMake REX_THREADING_HORIZON_WAITS (port 400, sleeping-dogs-nx's whole threading file; a build option): no
         census line of its own. On when the profile shows the game's threads in waits (WaitMultiple, alertable sleeps)
         and a Ryujinx run of the build with it is clean; the console ABBA of the two builds confirms.
@@ -336,9 +412,10 @@ The work, in order
         - "[renut] renut_color_info_epoch: N surface epoch raises" (port 449): the game binds a target again with
           another format or exponent bias. Each raise drops every surface's kept answers on the fast path, so thousands
           a second cost the render thread: write it in the report with the scene.
-        - "[renut] ssasr_oob_triangles: ... kept whole, ... from the memo" (ports 394, 448): "kept whole" above 0 means
-          index lists with a triangle in range after one that reads past the vertex buffer: drawn whole, as before;
-          look at one in the draw log (it is not the particle batch the cut was made for).
+        - "[renut] ssasr_oob_triangles: ... kept whole, ... from the memo" (ports 394, 448; the key off by default since
+          port 600, so only with it on): "kept whole" above 0 means index lists with a triangle in range after one that
+          reads past the vertex buffer: drawn whole, as before; look at one in the draw log (it is not the particle
+          batch the cut was made for).
         - "[renut] renut_fetch_spec_hi_fallback: N lookups took the four-slot pipeline" (port 445): in Ryujinx or on the
           console with the DKSH cache, any count means the cache lacks the variants for draws with more than four
           vertex fetches (port 419's nine slots): make the DKSH cache again (tools/deko3d_variant_cache.py reads the
@@ -360,6 +437,119 @@ The work, in order
       - Only for a game that runs banjo_system_core 0 (a thread layout of its own): the command stage's start line
         reads "thread on no core" and the stage never runs. renut_stage_core3_fallback (port 440, off) puts it on core 3
         beside the game's threads there: a placement change, so only by a console A/B.
+   m. The checks of ports 591-610 (2026-12-08; Theft4-NX's, BigTheftNX-4's and kanelynch-nx's measurements). Write each line's
+      numbers and verdict in the table.
+      - "[renut] ssasr_renut_host50 #2: device chunk +N (0xN) changed with no mark ...: the marked compare is off for the
+        rest of the run" (port 594): from then on the game thread compares the whole device at every draw (Theft4-NX:
+        8.9 % of GTA IV's render thread). List the named offsets in ssasr_renut_host50_always_compare (GTA IV:
+        "0x3100,0x3140,0x3180") and run again until no such line comes; ssasr_renut_host50_learn_chunks (off) learns
+        them in the run instead, each a few deltas late once. My decision, with the lines.
+      - ssasr_oob_triangles is OFF in the base since port 600 (its test costs two guest-memory cache misses an indexed
+        draw: Theft4-NX's profile put its two loads as the hottest instructions of DrawStateLocked, ~3.3 % of the
+        render thread, with 0 cuts in GTA IV). A game with big flat coloured triangles that come and go (an index list
+        that reads past its vertex buffer: ssasr-nx's particle batch) turns it on in its toml, and its run shows
+        "[renut] ssasr_oob_triangles: N draws cut".
+      - With dynamic resolution on: sasrt_gpu_one_x makes a second variant of every pipeline at the range's 720 lines
+        (Theft4-NX: ~250 shader compiles in play, a generic variant at each crossing of 720). Either the DKSH cache made
+        with both (tools/deko3d_variant_cache.py's resolution copies) or sasrt_gpu_one_x = false in the toml. And when
+        the height never steps down while the GPU is over its budget, look at the game thread's waits: a game whose own
+        thread waits on its workers takes renut_dynamic_cpu_side = 1 (port 593; Theft4-NX: 540 lines, the frame 9.6 %
+        shorter).
+      - A thread layout of the game's own: Horizon's file-system services share core 3. BigTheftNX-4 measured an SD read
+        at 4-7 ms with its audio mixer (50-65 % of a core) on core 3 and 0.96 ms with the mixer on cores 0-2 (pop-in,
+        not fps). A streaming game keeps its heaviest threads off core 3, by a console A/B.
+      - "[readonly] MmSetAddressProtect: ..." warnings (port 604; the first 48 read-only requests) and, on the console,
+        switch_read_fault_census = true (rex_profile.log: the guest pages read through the fault handler most often and
+        the code reading them): a game that marks loaded data read-only pays a fault for every read of it on the Switch
+        (Kane & Lynch: ~95,000 a second in its audio). guest_readonly_as_readwrite (off) keeps those pages writable;
+        on, by a console run that shows the reads gone and nothing else changed. My decision, with the numbers.
+      - "[renut] marked compare: the device's own vertex declaration (SetFVF's) is in use" (port 601): the game uses the
+        XDK's SetFVF; its chunks are compared at every draw from then on, as designed (no line: it does not).
+      - DXC errors naming COLOR2-7 / BINORMAL1 vertex inputs ("partial explicit stage input location assignment";
+        XenosRecomp now prints "renut_vertex_input_without_location: COLOR3") or COLOR2-4 interpolators: the port
+        switches RENUT_VERTEX_INPUTS_COLORS and RENUT_INTERPOLATOR_COLOR2_4 (port 609, off), then the package and the
+        DKSH cache made again.
+      - A stall dump of the watchdog (banjo_stall_watch_seconds) now names a waited critical section's owner (port 592):
+        "a critical section: lock count, recursion, owner KTHREAD 0x... (name)". Theft4-NX's 1-8 s freezes were a
+        compile's priority lent by a thread that draws nothing (port 591 fixes that one).
+   n. The census of the features that cost every draw and act on few games (port 611; pgr4-nx's finding, 2026-12-08:
+      in ~140 of its console logs, menus, loads, races, the DLC and my own runs, neither acted, and off they gave back
+      ~1.4 % and ~0.4 % of its render thread). Every log says, every 10 s, what each did since the start: "[census]
+      acted since the start (tools/acted_census.py): renut_edram_stencil N (M skipped, K depth-only stencil draws);
+      sasrt_gpu_skip_cull_both N (P cull-both pipelines)", or "KEY off (why)" when it was not live in that run. Once
+      the game's runs cover every scene in Ryujinx and on the console (the menus, loads, each mode and its options,
+      split screen, the DLC, the movies), run `python tools\acted_census.py <every folder of this game's
+      logs>` and write its lines in the table:
+      - NEVER ACTED: false in this game's toml (above its first table), with the log count in a comment.
+        - sasrt_gpu_skip_cull_both (port 82: a draw that culls both faces left out): off changes no pixel, as the draw
+          culls every face either way. banjo_renut_cull_both, which culls them as the 360 does, stays on.
+        - renut_edram_stencil (port 550: a depth target's stencil taken from the colour over the same EDRAM, FF
+          XIII-2's brightness histogram): the deko3d back end's only, so PC logs say "off (not deko3d)" and only
+          Ryujinx and console logs count. Off changes the picture of a scene that needs it (FF XIII-2's washed out
+          white over a few seconds of play), so a scene no log covers is the risk: name the scenes in the report. "the
+          case came up N times and did not fit its rule": off changes nothing in those logs, but tell me (this game
+          may need the rule widened).
+      - ACTED, even in one log: keep it on.
+      - NO EVIDENCE: not live in any log (only PC logs, or the key off): run its scenes in Ryujinx or on the console
+        first.
+      Logs from before port 611 count too: the cull-both total is in the old "[renut] untested GPU rows" line, and the
+      EDRAM stencil printed "[estencil]" lines only when it acted, so a deko3d log without one is taken as 0 with its
+      key assumed on. Run it again after the DLC, a new mode, or a base sync that adds a key to the line. Beautiful
+      Katamari (160 PC and Ryujinx logs, 63 of them deko3d, 2026-12-08): neither acted.
+   o. The checks of ports 612-623 (2026-12-09; f3-nx's, Fallout 3). Write each line's numbers and verdict in the
+      table.
+      - Shaders multiply as the Xenos does (port 612, uam patch 14, renut_deko3d_uam_mul_zero_wins on): 0 times
+        anything is 0, infinity and NaN too, by Maxwell's own FMZ mode (no instruction more; the GLSL package as
+        before). The DKSH cache tag is uam110-sw8-bnx7: make the cache again, and the web installer needs its wasm uam
+        and lib/variants.js from this base. Whether the picture differs from the port's last build (black or
+        NaN-spotted surfaces, a blur that spreads dark blobs: fixed by it); a picture worse than before: the same
+        scene with renut_deko3d_uam_mul_zero_wins = false, and tell me.
+      - A save thumbnail, photo or any picture the game reads from a resolve on the CPU shows noise:
+        f3_resolve_lock_readback (port 618, off), then the picture and the game around the save (objects that move
+        after an autosave: off again).
+      - The render thread and the GPU taking turns in heavy frames on the console: fnv_deko3d_split_draws (port 619,
+        0), by an A/B of render-thread ms and fps.
+      - Dynamic resolution slow to follow a change of scene: banjo_renut_dynamic_down_s,
+        banjo_renut_dynamic_down_to_room and banjo_renut_dynamic_average_weight (port 617; F3NX: 0.5, true, 0.15).
+      - A player build: since port 715 input_lr_dpad_menus and input_lr_zl_ab_lap are false by default (only the game
+        menu's A+B+X+Y+L+R and L+R+ZR's controller applet open anything); input_achievements_zl_zr_right = true when
+        the game has achievements (port 621). A developer's toml sets the first two true for the SDK's windows.
+      - A game whose disc dump needs its title update's executable: UserModule::SetXexConverter (port 622) can turn the
+        disc's into it at load (F3NX's f3_tu3_convert.cpp is an example; the patch made from the player's own files).
+   p. The checks of ports 624-637 (2026-12-09; nier-nx's, NieR). Write each line's numbers and verdict in the table.
+      - "Draw dropped: vertex declaration ... is not one the renderer knows" in a log: port 624 reads the game's own
+        declarations (renut_guest_declaration_read, on); "[declaration] the game's own declaration" lines say it did.
+        Lines still there: the declaration is not a D3D one; tell me with its words.
+      - A scene too bright or too dark, or an exposure that jumps, where the game measures it on the CPU: the
+        "[renut] level resolve readback" / "small resolve into ... not read back" lines (port 626) and the "resolve into
+        level" lines (ports 627-628, nier_resolve_dest_levels with banjo_renut_host_mips off).
+      - Materials, skies or effects with stale or zero constants, and the game calls the XDK's
+        D3DDevice_GpuLoadShaderConstantF4Pointer (find it in the code: a LOAD_ALU_CONSTANT packet, 0xC0022F00, built
+        from a constant buffer): one line in the hook list, RENUT_GPU_LOAD_SHADER_CONSTANTS_HOOK(sub_<address>);
+        (port 629).
+      - An achievement with ID 0 in the title data: listed and unlocked now (port 632).
+   q. The checks of ports 639-656 (2026-12-09; pgr4-nx's second render-thread round, PGR4). Write each line's numbers
+      and verdict in the table.
+      - After syncing, make the game's generated tree again (its codegen, then tools/post_codegen.py): its renut_pch.h
+        then defines REX_CARD_GROUPS and the store-card groups act (renut_card_groups, port 655; the Switch only). A
+        start-up line "renut_card_groups: off in this build" says the tree is older, or the build's card forms do not
+        zero the groups (BLUR_CARD_RUN_ALL_PAGES, REX_NX_CENSUS_ON). The 10 s line's "card checks by their groups N"
+        counts what they answered.
+      - The game draws from one device on one thread (the deltas line's "drawing since the start: 1 devices ..., 1
+        threads"): try banjo_renut_deferred_chain = true in its toml with the verifies on in the emulator (port 653's
+        full chunk check comes with it); keep it only with 0 differences.
+      - Any picture change against the build before: turn the round's keys off one at a time (ports 639-656 name them;
+        renut_draw_switch_table and renut_draw_small_keeps first) and tell me which one.
+   r. The checks of ports 658-662 (2026-12-09; pgr4-nx's third render-thread round and its inlining pass). Write each
+      line's numbers and verdict in the table.
+      - Any picture change against the build before: turn the round's keys off one at a time (ports 658-662 name them;
+        renut_draw_round3_keeps first, then renut_spec_held, renut_spec_table, renut_spec_stamps,
+        renut_key_spec_by_keep, the texture memo's and renut_page_serial_supers) and tell me which one.
+      - After adding anything to the draw path (FastDrawLocked and what it calls), list its out-of-line callees
+        (objdump -d over its range in the Switch ELF, the `bl` targets) against a console profile's samples: a table
+        switch or a small helper that became a call is paid by both halves of every A/B, so no A/B sees it. Make it
+        inline (RENUT_SWITCH_HOT for a table switch: the answer inline, the fill cold), as port 658 did.
+      - A game whose shipped toml has renut_gpu_profile on: renut_profile_mark_kept (port 662) matters there.
    Run step 1's census run (CG-13, the float and delta lines) and these again after any large change to the code
    generation, and note in the report which forms are on.
 8. Smaller game files: the movies to H.265 and the audio to Opus (docs/media-compression.md, all of it, before any
@@ -391,12 +581,19 @@ The work, in order
    - In the notes: each kind's size before and after, the decode's cost, and anything the guide's traps (section 8)
      caught.
 9. PGO + LTO for the Switch build only when I say, in the guide's order: the last batch of machine copies, any
-   hand-written natives, the instrumented build, my console session, then the optimised build (building.md). Nothing in
+   hand-written natives, the instrumented build, my console session, then the optimised build (building.md). Step 6's
+   lists made from a PGO run change the code: make them from a first run, then train again for the build that ships.
+   Nothing in
    the tree changes between the training race and the final build; a fix found after training means a new training run.
-   That includes BLUR_FPCR_ONE_MODE: the profile is trained with the setting the build ships with.
+   That includes BLUR_FPCR_ONE_MODE: the profile is trained with the setting the build ships with. Before a release
+   goes on GitHub, remind me of this step (Rules).
+   The instrumented and the optimised build need their sources at the same path (docs/building.md, section 4): built on
+   another PC or in another folder, the profile is dropped without a word. Run tools/pgo_profile_check.py on the
+   optimised build.
 10. A package for my console by <STOP_TIME>:
    - the NRO
-   - renut.toml with the shipped settings
+   - renut.toml with the shipped settings (prototype_report_seconds = 0 for players: no 10 s report, which the game
+     thread builds)
    - renut_play.toml with the diagnostics off
    - renut_ab.toml with 30 s halves and a do-nothing control target
    - the ELF and a source snapshot, so a console profile maps to source lines
@@ -425,6 +622,9 @@ Rules
   memory-heavy tools (a difftest of a large shader with an export window grew to 10 GB) one at a time and watch memory.
 - Check disk space before code generation, builds and packages. If the disk is full, stop and tell me; do not delete
   anything outside this port's own folders.
+- A release on GitHub: when I ask for a release build to go on GitHub (a tagged release, its NRO, its installer
+  page), first remind me to ask you for PGO + LTO (step 9), which makes the build much faster on the console, and
+  wait for my answer. Ship a build without it only if I say so after the reminder.
 - No downloads, no system or firewall setting changes, no git push without my say. Before anything is published,
   check it for personal details (names, email addresses, home or user paths, home-network addresses): commits use my
   GitHub noreply address.

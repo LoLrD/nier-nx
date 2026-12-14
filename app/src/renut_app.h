@@ -1,6 +1,7 @@
 #pragma once
 #include "profiler/banjo_pc_profiler.h"
 #include "banjo_pgo.h"
+#include "renut_bolt.h"  // renut-ultimate (2026-12-11): a BOLT-instrumented NRO's counter dumps
 #include <rex/filesystem.h>
 #include <rex/platform.h>
 #include <rex/rex_app.h>
@@ -34,6 +35,7 @@
 #include "renut_engine/gpu/banjo_renut_select.h"
 #include "renut_engine/gpu/overlay/app_integration.h"
 #include "renut_engine/gpu/banjo_renut_capture.h"
+#include "renut_engine/gpu/guest/guest_records.h"  // port 679: PrepareBeforeGame
 #endif
 #include "cpu/banjo_enhancements.h"
 #if defined(KATAMARI_BUILTIN_CONFIG)
@@ -82,6 +84,8 @@ void RexSwitchApmRequestGpuMhz(int mhz);  // sdk/src/ui/switch_apm.cpp
 void RexSwitchApmApply(void);
 }
 #endif
+
+namespace renut { void RegisterBranchThunks(); }  // port 688: src/renut_branch_thunks.cpp
 
 extern "C" const char* RexAppBuildStamp(void);  // port 193 (TFU-nx's): src/build_stamp.cpp
 
@@ -265,6 +269,16 @@ public:
     void StartRenutRenderer() {}
 #endif
 
+    // Port 679 (prototype-nx; renut_early_physical_mb, 0 = nothing): the record heap and the renderer's physical blocks
+    // reserved before the game's own memory setup takes all the free guest physical memory.
+    void OnPreLaunchModule() override {
+        renut::RegisterBranchThunks();  // port 688: nothing without app/src/renut_branch_thunks.inc
+#if BANJO_RENUT_RENDERER
+        if (banjo::renut_gpu::Active())
+            renut::gpu::records::PrepareBeforeGame();
+#endif
+    }
+
     void OnPostSetup() override {
         REXLOG_INFO("[build] {}", RexAppBuildStamp());  // port 193 (TFU-nx's): ties this log to its build
         // blur-nx (2026-11-17, #220; renut-ultimate port 151): the small-block arena, blur_small_alloc_mb (32 MB by
@@ -299,6 +313,8 @@ public:
 #endif
         // The PGO-instrumented build (BANJO_PGO=generate) saves its counts to pgo/ every 2 minutes (nothing otherwise).
         banjo::pgo::Start();
+        // A BOLT-instrumented NRO (docs/bolt-switch.md) saves its counters to bolt/ the same way (nothing otherwise).
+        renut::bolt::Start();
         // Port 395 (Gears-NX): the runtime census's "[census]" lines come with Renut's 10 s line, which the emulated GPU
         // (banjo_renderer = "emulated") never runs: with Renut off and banjo_diag_runtime_census on, a thread of its own
         // reports them every 10 s (CG-13's census of a game on the emulated GPU).
@@ -321,7 +337,10 @@ public:
 
     // The PGO-instrumented build saves its counts when the game loses focus (HOME menu): it may be closed from there.
     void OnWindowFocusChanged(bool focused) override {
-        if (!focused) banjo::pgo::DumpNow();
+        if (!focused) {
+            banjo::pgo::DumpNow();
+            renut::bolt::DumpNow();
+        }
     }
 
     void OnShutdown() override {
@@ -352,6 +371,7 @@ public:
 #endif
         renut::mnk::DetachWindow();
         banjo::pgo::Stop();
+        renut::bolt::Stop();
     }
 
     // A game_root folder next to the executable is used when no path was given.

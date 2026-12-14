@@ -50,6 +50,16 @@ extern "C" const bool g_banjo_store_cards = true;
 #else
 extern "C" const bool g_banjo_store_cards = false;
 #endif
+// Port 655 (pgr4-nx's card groups, renut_card_groups): whether every card mark also zeroes its line's group, which the
+// groups need (a card zeroed alone would read as clean): the generated tree's macros say so (REX_CARD_GROUPS:
+// tools/store_cards.py of 2026-12-09 on, the views-only cards), and the hot copies' forms do unless
+// BLUR_CARD_RUN_ALL_PAGES. The Switch's only (rex/system/xmemory.h). A tree made before, or other card forms: off.
+#if defined(REX_CARD) && !defined(REX_STORE_CARDS_OFF) && defined(REX_CARD_GROUPS) && defined(REX_CARD_VIEWS_ONLY) && \
+    !defined(REX_NX_CENSUS_ON) && !defined(BLUR_CARD_RUN_ALL_PAGES) && defined(__SWITCH__)
+extern "C" const bool g_banjo_card_groups = true;
+#else
+extern "C" const bool g_banjo_card_groups = false;
+#endif
 
 #include "banjo_hot_guest.h"
 
@@ -82,6 +92,19 @@ extern "C" const bool g_banjo_store_cards = false;
 
 #include "cpu/hot/banjo_hand_natives.h"  // the hand-written natives the copies ask first (hot/hand.txt)
 #include "cpu/hot/banjo_merged_loads.h"  // port 438: the merged vector loads' helpers (and their PC check)
+// Game-code idea 4 (2026-12-09): the hand-picked copies mark their store cards per run of stores to a page, as the
+// bulk shards do (cpu/banjo_hot_card_runs.h; CMake RENUT_HAND_CARD_RUNS, on with SASRT_HOT_CARD_RUNS). They are
+// written with the runs (REX_CARD_RUN_DECL, REX_CARD_FLUSH before calls, fences and returns) but this file took the
+// generated tree's mark at every store. The hand-written natives above keep marking at each store.
+#if defined(RENUT_HAND_CARD_RUNS)
+#if __has_include("hot/banjo_hot_options.h")
+#include "hot/banjo_hot_options.h"
+#endif
+#ifndef SASRT_HOT_CARD_RUNS
+#define SASRT_HOT_CARD_RUNS
+#endif
+#include "cpu/banjo_hot_card_runs.h"
+#endif
 #include "hot/banjo_hot_all.h"  // app/generated/hot: the copies (tools/localize_native.py)
 
 REXCVAR_DECLARE(bool, banjo_cpu_verify);
@@ -835,6 +858,19 @@ void PoisonDead(PPCContext& ctx, const RegSkip& skip) {
       auto* v = const_cast<PPCVRegister*>(Vr(ctx, i));
       for (int k = 0; k < 4; ++k) v->u32[k] = 0x7FA0BA00u | uint32_t(i);
     }
+  // renut-ultimate (2026-12-09, game-code ideas 68 / 89 / 91): the CR fields, CTR and XER the skip set calls dead too
+  // (a field with lt, gt and eq all set, which no compare writes; a CTR of 0xBAD0...C7; every XER bit set).
+  if (skip.cr) {
+    PPCCRRegister* const fields[8] = {&ctx.cr0, &ctx.cr1, &ctx.cr2, &ctx.cr3, &ctx.cr4, &ctx.cr5, &ctx.cr6, &ctx.cr7};
+    for (uint32_t m = skip.cr; m; m &= m - 1) {
+      PPCCRRegister& f = *fields[__builtin_ctz(m)];
+      f.lt = f.gt = f.eq = f.so = 1;
+    }
+  }
+  if (skip.ctr) ctx.ctr.u64 = 0xBAD0BAD0BAD000C7ull;
+  // (game-code idea 124: not SO, which no instruction of the tree sets: every compare and record form copies it, so
+  // it is 0 in every value XER holds, live or not; tools/reg_liveness.py's xer_so_constant checks that)
+  if (skip.xer) ctx.xer.ov = ctx.xer.ca = 1;
 }
 
 // ssasr-nx (2026-11-27): ssasr_diag_watch_hooks' watches (at most four hooks).
@@ -1498,3 +1534,18 @@ void MemoReport() {
   REXLOG_INFO("[census] ssasr memo (cumulative; calls whose arguments repeat one of the last eight / calls): {}", line);
 }
 }  // namespace banjo::hot
+
+#if defined(REX_STACK_RANGE_CHECK)
+// RENUT_LATE_FORMS_CHECK (game-code ideas 231 and 234; a PC test build): what the Switch's code takes for granted, looked at in
+// every function and at every store. A line for each of the first places; none is the answer wanted.
+extern "C" void RexStackRangeBroken(unsigned long long r1) noexcept {
+  static std::atomic<int> n{0};
+  if (const int k = n.fetch_add(1); k < 20)
+    REXLOG_WARN("[late forms] r1 is {:016X}: not a stack in [0x10000, 0x7F000000) aligned to 16 (RENUT_STACK_RANGE=OFF for this game)", r1);
+}
+extern "C" void RexCardWindowStore(unsigned ea) noexcept {
+  static std::atomic<int> n{0};
+  if (const int k = n.fetch_add(1); k < 20)
+    REXLOG_WARN("[late forms] a store into the device registers' window, {:08X} (RENUT_CARD_BIT_TEST=OFF for this game)", ea);
+}
+#endif

@@ -174,7 +174,11 @@ means copies are the default, not that each one is assumed to help.
 
 ### The gate
 
-A function gets a hand-written native only when all of these hold:
+The natives of the library (`natives/`, `tools/natives_find.py`) come first and do not pass this gate: they are written
+already, for a game whose console profile asked for them, and a port takes every one its code matches. The checks and the
+console A/B below still decide whether each stays.
+
+A function gets a **new** hand-written native only when all of these hold:
 
 1. **A console profile shows it.** Real hardware at stock clocks, sampling on, read with that build's ELF. A Ryujinx or PC
    profile does not count, however clear it looks.

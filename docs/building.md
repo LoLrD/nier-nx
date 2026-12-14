@@ -9,7 +9,7 @@ differ where they name the game (its own manifest, shader finder, tomls). You ne
 Windows; LLVM clang and the Visual Studio Build Tools (CMake and Ninja) for the PC build (`tools/pc_env.bat` names the
 paths); devkitA64, libnx and deko3d from [devkitPro](https://devkitpro.org) for the Switch; Python 3 with `xxhash` and
 `Pillow`. The deko3d host tools (`out/deko3d_tools`: SPIRV-Cross and the PC uam) come from `tools/deko3d_build_tools.sh`.
-After the base changes uam (uam patches 9-12: ports 521, 535, 539 and 551), rebuild the PC uam before rebuilding a port's
+After the base changes uam (uam patches 9-12: ports 521, 535, 539 and 551; 15, packed halves: port 729), rebuild the PC uam before rebuilding a port's
 DKSH cache or running tools/nvir_equiv.py / tools/shader_equiv.py: the script configures `out/deko3d_tools/uam-build`
 with CMake first. A folder holding only a copied `uam.exe` has no build files, so `ninja -C out/deko3d_tools/uam-build
 uam_tool` alone fails there (vivapinata-nx's note, 2026-12-04); once configured, that ninja line rebuilds it. The
@@ -32,7 +32,8 @@ Renut's XenosRecomp over `out/renut_shader_dump`. Run it with `tools/run_pc.ps1`
 **Code generation again.** The PC build regenerates by itself when the generator (`sdk/out/win-amd64/rexglue.exe`)
 relinks. A change to a post-codegen tool, to a header the generated code includes, or a port that says "take it with a
 code generation" needs it by hand: `powershell -ExecutionPolicy Bypass -File tools/codegen.ps1`, then
-`python tools/post_codegen.py` in full (never one of its steps alone on a finished tree: tools/localize_native.py
+`python tools/post_codegen.py` in full (over code that other versions of its steps have processed it warns: generate again first,
+port 762; and never one of its steps alone on a finished tree: tools/localize_native.py
 refuses copies there), then the builds. Its log names what each step did; `reg_liveness` and `localize_native` print
 what the machine copies leave out.
 
@@ -126,6 +127,20 @@ copies compile to different code, so each has its own profile (port 81): `pgo/` 
 `BANJO_PGO_DIR`), `pgo-inplace/` for the in-place one (`BANJO_PGO_DIR_IN_PLACE`). A folder writes and reads the one of
 its form, so with the defaults these steps make and use `pgo-inplace/`; with `IN_PLACE=OFF` on both folders, `pgo/`:
 
+**The same path** (port 753): GCC finds a function in the profile by its source file's path too. Build the instrumented and
+the optimised NRO from sources at the same path, or most of the profile is dropped and the build says nothing: PGR4's
+render thread took 8.8 us a draw that way, 5.2 with its profile. The configure now stops on a profile that
+`tools/pgo_merge.py` made elsewhere. With a second PC, make both builds there. For a profile it did not make, it builds
+at the first one's path with
+`python tools/with_drive.py D: C:\ <command>` (D: means C:\ until the command ends, also when D: is a USB drive, which is
+out of sight meanwhile), and
+`python tools/pgo_profile_check.py <build folder>` counts what a finished build lost.
+
+An LTO link needs `make` on PATH: GCC runs the pieces of `-flto=N` side by side only through it, and without it does them
+one by one and says nothing (pgr4-nx, 2026-12-12: 296 of 510 pieces in 68 minutes on a second PC). devkitPro has one in
+`C:\devkitPro\msys2\usr\bin`: put that folder at the END of PATH, so that its other tools do not replace the build's. A single
+`lto1` process during the link is the sign.
+
 1. **Instrumented:** `-DBANJO_PGO=generate -DBANJO_SWITCH_LTO=ON`. Play it: it writes `pgo/banjo_pgo_<N>.stream` next to
    the NRO every 2 minutes, at HOME and at exit.
 2. **Merge** on the PC that built it (the streams name its folders): `python tools/pgo_merge.py <folder with the
@@ -135,7 +150,7 @@ its form, so with the defaults these steps make and use `pgo-inplace/`; with `IN
    in place; its configure stops while `pgo-inplace/` has no profile, and `IN_PLACE=OFF` builds the hooked form with
    `pgo/`). It carries no game shader and reads `deko3d_glsl.bin` beside itself. `pgo/` in this repository is the
    profile of the releases before port 81 (the hooked form). A function changed since the instrumented build keeps no
-   profile. So train again after a change to the draw path's own functions: port 179 added calls inside
+   profile, nor does any function below an edit that adds or removes lines in its file (GCC also finds it by its line). So train again after a change to the draw path's own functions: port 179 added calls inside
    FastDrawLocked and DrawStateLocked, and Blur's NRO with the profile trained before it drew at 14.75 us a draw
    (render thread) until it was trained again (11.56 us; blur-nx, 2026-11-18).
    Ports 236-238 change the draw path's functions too: banjo-nx's N&B with the profile trained before them ran 13 %
@@ -160,9 +175,9 @@ Keep the temporary folder's path free of spaces (GCC's parallel LTO link writes 
 folder keeps its own SDK libraries (`<folder>/rexglue-sdk/out`, renut-ultimate's `REXGLUE_OUTPUT_IN_BUILD`), so the
 stages no longer replace each other's, and the SDK runtime and FFmpeg get the folder's LTO and PGO options
 (`BANJO_SWITCH_SDK_OPT`), and since port 89 the SDK's OBJECT libraries too (rexaudio, rexcore,
-rexfilesystem, rexinput, rexui; `BANJO_SWITCH_SDK_OBJECT_OPT`), but for four files kept out of LTO:
+rexfilesystem, rexinput, rexui; `BANJO_SWITCH_SDK_OBJECT_OPT`), but for five files kept out of LTO:
 threading_switch.cpp and switch_perf.cpp (they define `--wrap`'s `__wrap_` functions),
-exception_handler_switch.cpp and fiber_switch.cpp (top-level asm naming C symbols, which LTO cannot
+exception_handler_switch.cpp, fiber_switch.cpp and quiet_calls_switch.cpp (top-level asm naming C symbols, which LTO cannot
 see). A new SDK file with either needs the same (`_banjo_sdk_no_lto` in app/CMakeLists.txt), or the LTO
 link fails. Their counts need an instrumented run of this build: the profile in `pgo/` has none.
 

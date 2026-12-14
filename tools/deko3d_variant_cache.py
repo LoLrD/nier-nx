@@ -18,6 +18,7 @@ NRO and adds what it compiles itself. Game data: the build tree and the SD card 
 """
 import argparse
 import concurrent.futures
+import hashlib  # port 722
 import json
 import os
 import re
@@ -29,8 +30,8 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NO_HALVES = True  # ssasr-nx (2026-11-30): --no-census-halves; port 461: the base's default (--census-halves adds them)
 BATCH_OFF = False  # ssasr-nx (2026-12-01): --census-batch-off
-UAM = os.path.join(ROOT, 'out', 'deko3d_tools', 'uam-build', 'uam' + ('.exe' if os.name == 'nt' else ''))
-TAG = b'uam110-sw8-bnx6\0'  # banjo_renut_deko3d.cpp kCacheTag (16 bytes with its terminator) (bnx5: port 521, uam patch 9; bnx6: port 535, uam patch 10)
+UAM = os.path.join(ROOT, 'out', 'deko3d_tools', 'uam-build', 'uam' + ('.exe' if os.name == 'nt' else ''))  # port 637
+TAG = b'uam110-sw8-bnx7\0'  # banjo_renut_deko3d.cpp kCacheTag (16 bytes with its terminator) (bnx5: port 521, uam patch 9; bnx6: port 535, uam patch 10; bnx7: port 612, uam patch 14)
 DEFINE_RE = re.compile(r'#define SPIRV_CROSS_CONSTANT_ID_(\d+) (\S+)')
 
 
@@ -883,11 +884,14 @@ def main():
         name = f'{prefix}_{h}.glsl'
         if name not in glsl_cache:
             p = os.path.join(a.glsl, name)
-            text = open(p, 'rb').read().decode('utf-8') if os.path.isfile(p) else None
+            raw = open(p, 'rb').read() if os.path.isfile(p) else None
+            text = raw.decode('utf-8') if raw is not None else None
             glsl_cache[name] = (text, spec_defaults(text)) if text is not None else None
             if text is not None:
                 st = os.stat(p)
-                signature[name] = f'{st.st_size}:{st.st_mtime_ns}'
+                # Port 722 (FNV-NX v1.1, its 6b932cf): the content's hash too. A tree copied or restored from an archive
+                # can give another GLSL the same size and time: its memo's keys were another text's (a wrong variant).
+                signature[name] = f'{st.st_size}:{st.st_mtime_ns}:{hashlib.sha256(raw).hexdigest()}'
         return glsl_cache[name]
 
     # The variant keys of earlier runs (FNV-1a of each variant's text in pure Python was most of a run's time): by the
@@ -1135,9 +1139,12 @@ def main():
             defines = ''.join(f'#define SPIRV_CROSS_CONSTANT_ID_{i} {v}u\n' for i, v in pairs)
             if defines != rest:
                 sys.exit(f'deko3d_variant_cache: --export-variants: unexpected defines for {stem}: {rest!r}')
-            glsl = open(os.path.join(a.glsl, stem + '.glsl'), encoding='utf-8').read()
-            if fnv1a64(variant_text(glsl, defines).encode('utf-8')) != key:
-                sys.exit(f'deko3d_variant_cache: --export-variants: {stem} {pairs} does not give {key:016X}')
+            # Port 722 (FNV-NX v1.1): the bytes as they are. The renderer hashes the packaged text verbatim; a text-mode
+            # read on Windows turned CRLF into LF and gave another key.
+            glsl = open(os.path.join(a.glsl, stem + '.glsl'), 'rb').read().decode('utf-8')
+            actual = fnv1a64(variant_text(glsl, defines).encode('utf-8'))
+            if actual != key:
+                sys.exit(f'deko3d_variant_cache: --export-variants: {stem} {pairs} gives {actual:016X}, not {key:016X}')
             lines_out.append(f'{stem} ' + ','.join(f'{i}={v}' for i, v in pairs))
         with open(a.export_variants, 'w', encoding='utf-8', newline='\n') as f:
             f.write('\n'.join(lines_out) + '\n')

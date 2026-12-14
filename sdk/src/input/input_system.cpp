@@ -15,8 +15,9 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <functional>  // port 631
 #include <string>
-#include <utility>
+#include <utility>  // port 631: std::move
 #include <vector>
 
 #include <rex/dbg.h>
@@ -666,6 +667,9 @@ bool InputSystem::IsUserConnected(uint32_t user_index) {
   return !ids.empty();
 }
 
+// Port 631 (nier-nx c9c10752, 2026-12-08; LoLrD/nier-nx): an app's filter of the controller state the game reads (nier-nx
+// moves its options into the game's own Options menu and takes the buttons there). Called after every successful
+// GetState with the user index and the state, which it may change. None set (the default): nothing, as before.
 namespace {
 std::function<void(uint32_t, X_INPUT_STATE*)>& StateFilter() {
   static std::function<void(uint32_t, X_INPUT_STATE*)> filter;
@@ -679,7 +683,7 @@ void SetStateFilter(std::function<void(uint32_t user_index, X_INPUT_STATE* state
 
 X_RESULT InputSystem::GetState(uint32_t user_index, X_INPUT_STATE* out_state) {
   const X_RESULT result = ReadState(user_index, out_state);
-  if (result == X_ERROR_SUCCESS && out_state && StateFilter())
+  if (result == X_ERROR_SUCCESS && out_state && StateFilter())  // port 631
     StateFilter()(user_index, out_state);
   return result;
 }
@@ -819,10 +823,15 @@ X_RESULT InputSystem::SetState(uint32_t user_index, X_INPUT_VIBRATION* vibration
 X_RESULT InputSystem::GetKeystroke(uint32_t user_index, uint32_t flags,
                                    X_INPUT_KEYSTROKE* out_keystroke) {
   SCOPE_profile_cpu_f("hid");
-  if ((user_index == 0 || user_index == 0xFF) && !InputScript().empty()) {
+  // kanelynch-nx (2026-12-06): input_script_p2 (_p3, _p4) give key events too, for their user (Kane & Lynch's co-op:
+  // "press START on a 2nd controller" reads key events from any controller).
+  const bool scripted_other = user_index >= 1 && user_index <= 3 && !InputScriptOther(user_index).empty();
+  if (((user_index == 0 || user_index == 0xFF) && !InputScript().empty()) || scripted_other) {
     // input_script: menus read key events; one down / up event per change of the scripted buttons.
-    static uint16_t reported = 0;
-    const uint16_t buttons = ScriptedButtons();
+    static uint16_t reported_by_user[4] = {};
+    uint16_t& reported = reported_by_user[scripted_other ? user_index : 0];
+    if (scripted_other && !ScriptOtherConnected(user_index)) return X_ERROR_DEVICE_NOT_CONNECTED;
+    const uint16_t buttons = scripted_other ? ScriptedButtons(InputScriptOther(user_index)) : ScriptedButtons();
     const uint16_t changed = uint16_t(buttons ^ reported);
     if (!changed) return X_ERROR_EMPTY;
     static const std::pair<uint16_t, uint16_t> kKeys[] = {
@@ -836,7 +845,7 @@ X_RESULT InputSystem::GetKeystroke(uint32_t user_index, uint32_t flags,
         std::memset(out_keystroke, 0, sizeof(*out_keystroke));
         out_keystroke->virtual_key = virtual_key;
         out_keystroke->flags = (buttons & bit) ? 0x0001 : 0x0002;  // XINPUT_KEYSTROKE_KEYDOWN / KEYUP
-        out_keystroke->user_index = 0;
+        out_keystroke->user_index = static_cast<uint8_t>(scripted_other ? user_index : 0);
       }
       return X_ERROR_SUCCESS;
     }

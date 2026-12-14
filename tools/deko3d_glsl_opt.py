@@ -3164,6 +3164,9 @@ def pass_vskill(text, stage=None):
     span = main_span(text)
     if not span:
         return text
+    # Port 635 (nier-nx 2f6dd967): the stage the caller knows; a vertex shader that writes no position (NieR has some)
+    # was taken for a pixel shader and given the pixel shader's discard (no build). Without a stage: from the text, as
+    # before.
     if (stage == 'vert') if stage else 'gl_Position' in text:
         if 'gl_Position' not in text or not VSKILL_NAN_RE.search(text):
             return text
@@ -5230,7 +5233,7 @@ def optimise(text, passes=DEFAULT, stage=None, name=None):
     skip = _round_exclusions().get(name.upper(), ()) if name else ()
     for pname, fn in PASSES:
         if pname in names and STAGE_OF.get(pname, stage) == stage and pname not in skip:
-            if fn is pass_vskill:
+            if fn is pass_vskill:  # port 635: the stage
                 text = fn(text, stage)
             else:
                 text = fn(text, name) if fn in (pass_gpr32, pass_lightbranch, pass_nullps, pass_skinonce, pass_nofxaa,
@@ -5239,7 +5242,7 @@ def optimise(text, passes=DEFAULT, stage=None, name=None):
 
 
 UAM = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'out', 'deko3d_tools', 'uam-build',
-                   'uam' + ('.exe' if os.name == 'nt' else ''))
+                   'uam' + ('.exe' if os.name == 'nt' else ''))  # port 637
 
 
 def check_one(item):

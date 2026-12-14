@@ -136,6 +136,15 @@ different may measure them again.
 | `banjo_renut_replay_shader_behind`, `banjo_renut_replay_copy_prefetch`, `banjo_renut_replay_card_prefetch`, `banjo_renut_replay_object_prefetch` (port 251, A/Bs 174-178, 181) | Render-thread prefetch groups (prefetches only). | The ones banjo-nx's in-run A/Bs measured as costing are off (N&B, 2026-11-21) |
 | `ssasr_gpu_preshader` (port 478, A/B 334, constant 1406) and `ssasr_gpu_preshader_rcp` (port 478, A/B 336, constant 1408); off since port 532 | A pixel shader's uniform-only arithmetic (adds, compares, conversions, floors; with the second set, reciprocals and min / max by the GPU's own model) made once a draw on the CPU (PushPreshaderLocked) and pushed into pixel registers 257-271, instead of at every pixel. Exact (same pixels). The second set's reciprocal model (2^23 significands, a 32 MB readback at start) is made only with it on. | **Slower on the render thread**, for GPU time: they move GPU work onto the render thread. PGR3's console (2026-12-03): the first set, con97, no GPU time saved and the render thread +1.5 ms a frame; the second set on the grid, the render thread +0.51 ms a frame (the race, con107, to confirm). A GPU-bound port whose render thread has room may turn them on in its own toml and measure. A port whose DKSH cache was built with them on compiles those pipelines again (1406 / 1408 are in the variant key) until it records its pipelines and rebuilds the cache. |
 | `ssasr_gpu_fetch_scale_spec` (port 461's, A/B 307, constants 1350-1355) and `ssasr_gpu_texel_step_size` (port 478's, A/B 332, constants 1401 / 1402 / 1404); off since port 545 | Fetch constants 0-15's texture scale codes, and a scaled texture's texel step size, as the draw's constants, so the shaders' seven-way select and size round trip fold. Exact (same pixels). | **Slower on the console** for PGR3: in-run A/B pairs against two no-op controls (2026-12-03), on the start grid off minus on = render -0.31 / -0.24 ms and GPU -0.76 / -0.80 ms a frame; in a race, no gain either way. sasrt_gpu_one_x still folds the codes at 1x. A port that measured a gain turns them on in its own toml (with a DKSH cache recorded so). |
+| `renut_immediate_packet_keys` (port 656, pgr4-nx) | Host-packet keys for the delta chain's immediate draws (with `banjo_renut_host_packets`). | **Slower:** +7.5 % a draw with host packets on (pgr4-nx, in-run A/B 478); on in pgr4-nx |
+| `renut_spec_keeps` (port 644, pgr4-nx) | The spec answers of the last 9 states kept and taken again. | **Slower:** +3.4 % a draw, by pointer +5.0 % (pgr4-nx, A/B 491) |
+| `renut_mesh_next_prefetch` (port 651, pgr4-nx) | The mesh objects of the next two mesh draws fetched ahead. | **Slower:** +1.0 % (pgr4-nx, A/B 507) |
+| `renut_texture_epoch_prefetch` (port 645, pgr4-nx) | FillTextures' first pass prefetches the texture epoch buckets. | **Slower:** +3.7 % (pgr4-nx, A/B 508) |
+| `renut_ring_backlog_cap` (port 650, pgr4-nx) | The game thread kept within N items of the render thread (0: off). | **Slower:** render thread -3.2 % but -0.9 fps (pgr4-nx, A/B 518) |
+| `renut_upload_clean_evict` (port 650, pgr4-nx) | The published upload lines dropped from the caches. | **Slower:** +0.7 %, -0.4 fps (pgr4-nx, A/B 521) |
+| `renut_fetch_cache_small_only` (port 648, pgr4-nx) | Fetch ranges over 512 KB not tried in the fetch cache. | **Slower:** +5.6 % (pgr4-nx, A/B 522) |
+| `renut_es_last_entry` (port 656, pgr4-nx) | The EDRAM stencil's note by its kept map entry (moot since port 638's array). | **Slower:** +2.8 % (pgr4-nx, A/B 524) |
+| `renut_kick_copies_off_thread` (port 650, pgr4-nx) | A kick's fetch copies made by a helper on the stage's core. | **Slower:** +0.7 %, -1.1 fps (pgr4-nx, A/B 526: memcpy-type work on another core costs the same in the shared L2) |
 
 ### 3b. No gain on the console
 
@@ -155,6 +164,13 @@ different may measure them again.
 | `banjo_renut_texture_park` (port 168; off since port 181) | Keeps a replaced texture (up to 64, 96 MB) and gives its image back when the same address asks for the same layout and content hash: no upload again. | No gain in Blur (0 take-backs from boot to 60 s of racing, its console, 2026-11-18) or Katamari (no "[park]" line). The artifact once blamed on it (ghosting, colour fringes and grain) was port 161's `banjo_deko3d_copy_run_barriers` (Blur's bisect of 2026-11-21; off since port 250, section 1); the park was off in those builds. A game that uploads again textures it had turns it on (fnxf_xiii: 35 uploads of 36.7 MB in one frame) |
 | `ssasr_ui_depth_partial` (port 462; A/B 319) | The UI depth target filled from the scene's depth only where the draws after the composite test or write it, not all of it at the first such draw. | No gain in ssasr-nx: its HUD's depth draws cover 98 % of the target (2026-12-01) |
 | `banjo_deko3d_uam_pressure` (port 163) | uam's register pressure passes (another DKSH cache file). | No gain in Blur (its console, uncapped Barcelona, its shader cache filled): 30.63 and 31.16 fps against 31.19 without, GPU 29.84 and 29.21 ms a frame against 28.94 |
+| `renut_texture_check_ahead` (port 645, pgr4-nx) | The texture content checks' order kept, the next one's lines prefetched. | No gain: +0.6 % (pgr4-nx, A/B 513) |
+| `renut_ring_prefetch_whole_delta` (port 650, pgr4-nx) | The next draw's whole capture delta prefetched. | No gain: +0.2 % (pgr4-nx, A/B 519) |
+| `renut_capture_give_readonly` (port 650, pgr4-nx) | The render thread's capture give-back writes nothing into it. | No gain: +1.0 % (pgr4-nx, A/B 520) |
+| `renut_chunk_vertex_streams` (port 651, pgr4-nx) | A base-vertex draw's whole copies bound at their chunk. | No gain: +0.5 % (pgr4-nx, A/B 527) |
+| `renut_chain_resume` (port 653, pgr4-nx) | The delta chain resumed after whole copies. | No gain: +0.84 % (pgr4-nx, A/B 541) |
+| `renut_step_inputs_kept` (port 662, pgr4-nx) | The texel step words kept by their inputs. | No gain: +0.17 % (pgr4-nx, A/B 551) |
+| `renut_memo_bind_gen` (port 661, pgr4-nx) | The texture memo's epochs by the binding generation. | No gain: +0.12 % (pgr4-nx, A/B 552) |
 
 ## 4. Trials: off until tried on the console, or because the emulator stalls with them
 
@@ -177,7 +193,7 @@ different may measure them again.
 | `kernel_handle_lookup_striped` (port 401; sleeping-dogs-nx) | Handle lookups without the table's lock (8 reader stripes, writers wait for them, bounded). The same lookups. | Not measured alone; the writers pay a wait. | Fewer lock round trips per handle lookup |
 | `kernel_critsec_direct_futex` (port 402; sleeping-dogs-nx) | A contended guest critical section waits and wakes on Horizon's address wait, not a kernel event object. | Not measured alone; Switch only. | One syscall each way instead of the kernel event's path |
 | `thread_mutant_acquire_fast` (port 403; tekken6-nx) | A free or own mutant taken with one compare-and-swap. The same ownership (tools/tests/mutant_fast_test.cpp). | Measured in Tekken 6 only. | Tekken 6's console: 0.7 -> 0.09 ms a frame; the host test 29.8 -> 11.5 ns a lock and release |
-| `thread_event_pulse_exact` (port 404; tekken6-nx) | PulseEvent and SignalObjectAndWait as on the 360, strict grants on every event (tools/tests/pulse_event_test.cpp). | A semantic change for every event (who a Set releases; a grant wakes every blocked thread when more than one waits); needs the address wait. | A fix for condition variables built on events (Tekken 6's deadlock); with several waiters more wake-ups |
+| `thread_event_pulse_exact` (port 404; tekken6-nx) | PulseEvent and SignalObjectAndWait as on the 360, strict grants on every event (tools/tests/pulse_event_test.cpp). | A semantic change for every event (who a Set releases; a grant wakes every blocked thread when more than one waits); needs the address wait. | A fix for condition variables built on events (Tekken 6's deadlock); with several waiters more wake-ups. kanelynch-nx (its toml, on): the old pulse 16.3 % -> 1.1 % of its fight's main thread, nothing stuck. Tried on in the base (2026-12-08, port 611, not taken: the user's "Leave it off"): Beautiful Katamari, which never pulses, ran its 3D save screen at 49-55 fps in Ryujinx with it on against 60 off, twice, its CPU lower (97 % against 113 % of 400): the strict grants hand a Set's release to the earlier waiter (the off run's 31 a second to a later one: 0), so its threads waited more. Per game, not in the base |
 
 ## 5. tw2de_nx's fixes and accuracy options, off at the user's word
 
@@ -415,7 +431,7 @@ through vmaddfp / vnmsubfp): the two copies' own text has nothing from this sync
 copy or float rewrite), so the NaN-sign class already known, not a change of these ports; the guard turned them off.
 `ssasr_capture_pool_mb` 64 (port 385) is a default, not an off switch: 32 gives the old cap.
 
-## 14. pgr3-nx's, wwe2k14-nx's, fnxf_xiii-2's, vivapinata-nx's, watchdogs-nx's, fnv-nx's, pgr4-nx's, ds2-nx's and upstream ReXGlue's switches (ports 538-590), off by the same rule
+## 14. pgr3-nx's, wwe2k14-nx's, fnxf_xiii-2's, vivapinata-nx's, watchdogs-nx's, fnv-nx's, pgr4-nx's, ds2-nx's, upstream ReXGlue's, Theft4-NX's, BigTheftNX-4's, kanelynch-nx's and f3-nx's switches (ports 538-623), off by the same rule
 
 | Key | What it does | Why it is off |
 |---|---|---|
@@ -431,8 +447,127 @@ copy or float rewrite), so the NaN-sign class already known, not a change of the
 | `banjo_deko3d_uam_dual_issue_pass` = false (port 567, from fnv-nx; true) | uam skips its dual-issue pairing pass on Maxwell: the emitter never dual-issues here, and the pass's search stalled on Fallout: New Vegas's largest pixel shaders. | Not exact in order: the pass also moves an independent instruction between two others, which may have hidden latency; 176 of Katamari's 195 shaders change order. A port with compile stalls tries it on the console. |
 | `RENUT_VERTEX_INPUTS_POSITION5_6` (define, shader_common.h; port 576, from pgr4-nx; 0) | Vertex inputs POSITION5 and POSITION6 at locations 30-31 (with NORMAL2 on). | A game's own need (PGR4's 24 shaders); cannot be on with asura-nx's POSITION5-7. |
 | `RENUT_INTERPOLATOR_TANGENT1` (define, XenosRecomp/renut_interpolators.h; port 576, from pgr4-nx; 0) | A TANGENT1 interpolator, last, in XenosRecomp and the host geometry shaders alike. | Changes every game's shader interface (every package and DKSH cache made again); PGR4's shaders need it. |
-| `codegen_switch_bound_straight_line` (port 586, from ds2-nx; code generation) | A switch's number of cases from forward value numbering over the straight-line code before its bctr, not the first cmplwi / clrlwi naming the register up to 64 instructions back (sa2-nx's 68-case switch read as 8). | Changes a regenerated game's switches: Katamari gets 68 cases more in its 766 switches, not compared case by case. A port that meets "Switch case out of range" turns it on and compares its switches. |
+| `ssasr_renut_host50_always_compare` (port 594, from Theft4-NX; empty) | Device chunk offsets the marked deltas (ssasr_renut_host50 #2) compare at every delta: the chunks a game changes with no mark. | Each game's own (GTA IV: "0x3100,0x3140,0x3180"): the warning "device chunk +N (0xN) changed with no mark" names them (porting prompt step 7 m). |
+| `ssasr_renut_host50_learn_chunks` (port 594, from BigTheftNX-4; 0) | A chunk the sparse check finds changed with no mark is compared at every delta from then on, up to N, instead of the marked compare going off for the run. | Each new such chunk can be a delta behind for up to ssasr_renut_host50_mark_check deltas before it is found. A port lists its chunks in ssasr_renut_host50_always_compare first. |
+| `renut_dynamic_cpu_side` (port 593, from Theft4-NX; -1, as before) | 1: dynamic resolution's CPU side is the render thread's busy time alone, not the larger of it and the game thread's frame; 0: the GPU budget alone. | The game thread's frame is the right side for most games; a game whose own thread waits on its workers never steps down with it (GTA IV): that game takes 1. |
+| `ssasr_oob_triangles` (port 394 from ssasr-nx, off since port 600; false) | An indexed triangle list whose indices run past its vertex buffer's fetch range drawn up to its first triangle that does, as the 360's zero fetches leave it (ssasr-nx's particle batch: big coloured triangles without it). | Two guest-memory reads an indexed draw, ~3.3 % of GTA IV's render thread on Theft4-NX's console with no cut; Katamari never cuts one. ssasr-nx sets it true in its toml (it relied on the old default). |
+| `guest_readonly_as_readwrite` (port 604, from kanelynch-nx; false) | MmSetAddressProtect's read-only requests leave the pages writable (MmQueryAddressProtect still answers read-only): on the Switch a read-only guest page is unmapped, so every read of it goes through the fault handler (Kane & Lynch: ~95,000 a second; on, 0). | A game that writes to memory it made read-only would have crashed on the 360 and does not here. A port whose `[readonly]` warnings and switch_read_fault_census show such reads turns it on. |
+| `RENUT_VERTEX_INPUTS_COLORS`, `RENUT_INTERPOLATOR_COLOR2_4` (defines, XenosRecomp and the host shaders; port 609, from kanelynch-nx; 0) | Vertex inputs COLOR2-7 and BINORMAL1 at locations 23-27 and 29-31; COLOR2-4 interpolators after TANGENT1 (the geometry shaders pass them on). | Each changes every shader's interface (every package and DKSH cache made again); the first shares its locations with MORPH, POSITION5_7, NORMAL2 and POSITION5_6 (a compile error). A port whose DXC errors name those inputs turns them on. |
+| `f3_resolve_lock_readback` (port 618, from f3-nx; false) | A CPU lock of a 32-bit 2D texture a resolve has written reads the resolved image back into guest memory first (Fallout 3's save thumbnails: noise without it). | F3NX saw objects float after autosaves with an early form, and each such lock waits for the GPU. A port whose saved pictures (thumbnails, photos) show noise turns it on and checks the picture and the game around the save. |
+| `fnv_deko3d_split_draws` (port 619, from FNV-NX by way of f3-nx; 0) | A deko3d command list of that many draws (at least 64) split as a long frame is, so the GPU starts on a heavy frame's first part. | Each split costs a submission and the next slot's wait (F3NX keeps 0); with banjo_deko3d_kick_submit on, a limit over 200 is never reached. For a port whose console profile shows the render thread and the GPU taking turns, by an A/B. |
+| `input_achievements_zl_zr_right` (port 621, from f3-nx; false), `input_lr_zl_ab_lap` (false since port 715) | ZL+ZR+Right opens the achievements list; the second, L+R+ZL's GPU A/B lap (a development tool). | Player-build choices: a game may use those buttons. A port that turns input_lr_dpad_menus off for its players sets these with it. |
+| `RENUT_GLSL_TEMPS_DECL_ONLY` (env, tools/deko3d_glsl.py; port 596; unset) | The kill switch of port 596: every `uint _N = expr;` temporary resolved by its declaration, as before. | Off is the fix; on only to compare a package with the old converter's. |
 | `RENUT_TRANSCENDENTAL_BITS` (env, XenosRecomp; port 590, from upstream ReXGlue SDK v0.13.0; unset) | The results of EXP, LOG, LOGC, RCP*, RSQ* and SQRT rounded to N mantissa bits (upstream: 21), as the Xenos is thought to give them. | The Xenos' precision is not known; on, most shaders change (Katamari: 90 of 195), so a port's package and DKSH cache are made again. A port whose picture differs around such results makes its package with it and compares. |
+
+## 15. blacklight_reswitch's (prototype-nx's) switches (ports 670-689), off by the same rule
+
+| Key | What it does | Why it is off |
+|---|---|---|
+| `prototype_submit_spin_us` (port 675; 0) | The submit worker looks at its empty ring that many microseconds (0-2000) before it sleeps, so the drawing thread's next push wakes nobody. | One game's console measurement (~2,100 wake-ups a second there), and it holds a core busy while it looks: a port A/Bs it on its own scene. |
+| `banjo_display_sync_no_late_snap_multi` (port 677; false) | The display sync's no-late-snap rule also at caps of two refreshes or more (30 fps at 60 Hz): a frame below the cap is never held to the grid. | Not exact: a frame released off the refresh grid can be shown for an uneven number of refreshes. One game's console run only. |
+| `renut_early_physical_mb` (port 679; 0) | Reserves that many MiB of guest physical memory (and the record heap) before the game starts, for the renderer's own blocks. | Only for a game whose own memory setup takes all the free physical memory (a port used 10); for any other it takes memory the game would use. |
+| `renut_boot_marks` (port 682; false) | Writes the start's stages and the first 40 file opens as lines of boot.txt beside the NRO (read from the toml after it is loaded). | A diagnostic that writes to the card: for a black screen that dies before the log. |
+| `prototype_kernel_wait_census` (port 678; false) | Every 10 s a log line of the guest's blocking waits (thread, caller, object, time) and who signalled those objects. | A diagnostic: a lock and a table update on every wait and signal. |
+| `RENUT_RECOMP_PRECISE_POS` (env, XenosRecomp; port 684; unset) | The vertex shader's position written `precise`, so a Z pre-pass and the colour pass give the same depth bits for a depth-EQUAL test. | It changes every vertex shader's text (a new package and DKSH cache) and can cost speed; a game whose objects fail a depth-equal pass turns it on and compares. |
+| `RENUT_DEKO3D_RECT_CLIP_ONE` (compile-time define of the host geometry shader; port 689; undefined) | On deko3d, the clipping rectangle-list geometry shader writes a clip distance of +1 (nothing clipped). | Not seen to fail in this base; prototype-nx's uam failed to compile a shader reading all three clip distances. A port whose rectangle_list_gs does not compile turns it on; a rectangle list under a user clip plane is then drawn unclipped. |
+| `REX_SETJMP_CTX_ON` (compile time, pch.h; port 671; undefined) | A guest context copy kept with each host jmp_buf and put back when `ppc_setjmp` returns from a longjmp. | Redundant here: the generated setjmp already copies ctx into `env` and writes it back (builders/context.cpp). Costs about 3 KB a setjmp and a never-freed context per jmp_buf address. For a path that reaches `ppc_setjmp` without the generator's copy. |
+| `replaced` (option of localized.txt lines; port 686) | A listed function an app hook replaces may be named by app sources; its hook starts off and it is not counted as a native. | A list option, used by no list here. |
+| `RENUT_PACK2101010_OFF` (env, post_codegen; port 687; unset = the pack is on), `REX_VSLO_MEMCPY` (compile time; port 672; undefined = new form on), `codegen_dcbz_whole_line` (port 670; true) | Kill switches of exact changes that are on: the NEON 2:10:10:10 pack, the table lookup for vslo / vsro, the 128-byte dcbz (xenia-canary's rule; xenia master has 32 bytes). | Listed so that a miscompile can be bisected: they are on because they are exact or closer to the 360. |
+
+## 16. Street12-NX's switches (ports 690-703), off by the same rule
+
+- `REXGLUE_SWITCH_LINK_MODULES` (port 691, CMake): off since the merge. ON links a game's other guest modules into
+  the NRO; a game that already links its own modules (dmc_devil-nx) would link them twice, so each game with a second
+  module turns it on in its own CMake call (Street12-NX does).
+
+| Key | What it does | Why it is off |
+|---|---|---|
+| `input_switch_pairing_plan` (port 694, from Street12-NX; false) | Controller pairing by console mode: docked or on a table the handheld pad is not a player and No1-No4 are players 1-4, handheld mode the handheld is player 1 and No1-No3 are 2-4; the controller applet asked for one player alone (single mode) or the wireless slots left; a neutral gate after the applet; the applet opens by itself when the last controller is gone. `rex_input_show_controller_applet()` for an app. | A behaviour change for every game (who is player 1, a system applet opening by itself). For a game with local multiplayer that wants it (FIFA Street: its toml); check the players in handheld, tabletop and docked mode. |
+| `input_switch_latch_presses` (port 695, from Street12-NX; false) | A button pressed and let go between two of the game's reads is held for the rest of the frame; a right-stick flick let go between them is reported at its furthest. | Not what the console's XInput gives (the state at each read); it changes the input of any game. For a 30 fps game whose quick taps are lost (FIFA Street's fake shots, skill moves). |
+| `street12_fetch_suffix_align` (port 696, from Street12-NX; 16, the base's) | 4: a vertex fetch range read inside a queued copy at a word's phase, not 16 bytes'. | Exact for the bytes, but the aw4 shader pass (tools/deko3d_glsl_opt.py) loads 16 bytes at every slot base: only for a shader package with no aw4 shader (FIFA Street's: 0 of 19). |
+| `street12_present_two_refreshes` (port 697, from Street12-NX; false) | At a numeric frame_cap of two refreshes or more, each image is presented half a refresh before its frame's last refresh (even 33.3 ms steps at 30 fps). | Holds the render thread up to a frame; a pacing choice for a game fixed at its cap, measured on one console game. |
+| `renut_limiter_spin_hint` (port 698, from Street12-NX; false) | The frame limiter sleeps to 50 us before a release and spins on the CPU's yield hint, in place of 400 us of kernel yields. | A sleep's overshoot on Horizon can exceed 50 us, so a release can come later than the base's; a console A/B per game. |
+| `street12_target_preload_mb` (port 699, from Street12-NX; 0) | Render target blocks of the largest set alive at once (deko3d_targets.txt) made ahead at the start, up to this many MB, into the target block cache. | Holds that memory from the start and writes a file on the SD card; needs `sasrt_target_block_cache_mb`. For a game with the match-start stutter and the room (FIFA Street: 128). |
+| `renut_handover_retry_failed` (port 703, from Street12-NX; false) | A failed draw-out of a resolve left in its target's image stays pending for the next use. | A destination that can never be drawn would keep its target counted as holding it and be tried at every use; the base's port 466 quarantine answers a lost resolve. For a port that shows a stale destination after a failed draw-out. |
+| `REXGLUE_FUNCTION_TABLE_MOVE` (env of the generator run, port 690; unset = on), `REXGLUE_SWITCH_LINK_MODULES` (CMake, port 691; OFF since the merge, see above), `STREET12_MODULE_PASSES` (env of post_codegen, port 692; 1) | Switches of the multi-module work: 0 / OFF keeps the old behaviour (every table at its image end, modules SHARED, store cards only for other modules). | 690 and 692 on (exact; a game with one module is unaffected), 691 off (see above); listed here as the kill switches. |
+
+## 17. pgr4-nx's fourth render-thread round (ports 704-708): the pin for now, and the measured-slower keys, off
+
+- `RENUT_PIN_HOT_CODE` (port 704, CMake, Switch only): OFF for now, at the user's word (2026-12-10: "don't bother with the pin for now"). pgr4-nx measured -8 % to -11 % on its render thread with it; tools/switch/renut_switch.ld holds pgr4-nx's plan with PGR4's sizes, so a game re-sizes it from its own ELF before turning it on (`python tools/switch/pin_plan.py --elf X.elf --target-elf X.elf --layout 12 --phases 0x400,0x3640,0x3540,0x18c0,0x1fc0,0x1d40,0x3a00,0x440,0x1040,0x2180,0x34c0,0x1a00 --write`). NFSMW-Renut with its own plan and profile (2026-12-11): render thread 22.7 -> 21.9 ms a frame in its heavy windows. The plan holds for one build: after a new PGO profile, or any change of the pinned functions, the link stops with "cannot move location counter backwards"; link once with libnx's own switch.ld, run pin_plan.py on that ELF, link again.
+
+| Key | What it does | Why it is off |
+|---|---|---|
+| `renut_memo_set_second_lines` (port 661, A/B 569; on until port 708) | The texture memo set's prefetch asks for each way's second line too. | PGR4's line bench +0.11 %, balanced +0.20 %: the extra prefetches cost more than the wait they save. |
+| `renut_mesh_prefetch_hit_lines` (port 708, A/B 575) | A mesh object's prefetch asks for the lines a hit reads, not the guest ranges' line. | +0.57 %, balanced +0.13 %. |
+| `renut_kept_headers_prefetch` (port 708, A/B 580) | With renut_fast_prefetches_late, the kept texture slots' guest headers are still asked for at the fast path's start. | +1.68 %, balanced +0.53 %. |
+| `renut_ring_run_delta_lines` (port 708, A/B 584) | A ring run's next delta prefetched whole. | -0.10 %, +0.01 %: nothing. |
+
+## 18. Game-code batch 1's measured-slower parts (port 709)
+
+| Switch | What it does | Why it is off |
+|---|---|---|
+| `RENUT_LOCALIZE_HOT_MEMBER_FACTOR` (idea 98; 1 = off, 4 = on) | A callee at least a quarter as busy as its root may bring a call tree of up to four times the member cap into the root's closure. | With 142 and 127 it made the copies of Beautiful Katamari's draw / job thread 11 times bigger (sub_82746B70: 14 KB to 157 KB) and that thread 12-13 % slower a frame on the console; off, it came back 12-15 %. |
+| `RENUT_LOCALIZE_HOT_CLOSURE_FACTOR` (idea 142; 1 = off, 2 = on) | Such a callee may take a full closure past its budget, up to twice it. | As above. |
+| `RENUT_LOCALIZE_HOT_INLINE` (idea 127; 0 = off, 1 = on) | A member a counted run entered a million times is inlined at up to four call sites. | As above (nested, the copies multiplied). |
+| CMake `RENUT_CARD_MARK_OUTLINE` (idea 70, OFF; was `RENUT_CARD_MARK_COLD`, ON) | The copies' card mark called out of line and cold. | The call ran at nearly every flush (1.2 % of the main thread in it alone); inline, the threads that run game code took 2-3 % less a frame. |
+
+## 19. pgr4-nx's hand-off 5 (ports 710-714): the keys off
+
+| Key | What it does | Why it is off |
+|---|---|---|
+| `renut_marks_learn` (port 710, A/B 593; on in pgr4-nx) | A chunk the marks' sparse check finds changed with no mark is compared at every delta from then on, so the marked compare stays on. | As port 594's own learning (`ssasr_renut_host50_learn_chunks` 0): a newly learned chunk can be a few deltas behind until the check finds it. A game's known unmarked chunks go in `ssasr_renut_host50_always_compare` (exact from the start; PGR4: "0x2F80"). |
+| `renut_next_delta_prefetch` (port 710, A/B 601) | The next draw's delta buffer fetched for writing at a draw's end. | No gain (+0.001 ms). |
+| `renut_groups_uncompared` (port 711, A/B 597) | Constant groups taken uncompared. | The render thread +1.1 %. |
+| `renut_capture_reuse_older` (port 712, A/B 604 / 605; 0) | The pool's captures taken 512 (128) before the free list's end. | +0.33 / +0.18 ms: the newest captures are still in the shared L2. Do not try. |
+| `renut_setter_device_cached` (port 712, A/B 612) | DeviceAt from the setter line. | No gain. |
+
+## 20. The SDK's developer windows on L+R and the D-pad (port 715)
+
+| Key | What it does | Why it is off |
+|---|---|---|
+| `input_lr_dpad_menus` (port 560; false since port 715) | L+R with a D-pad direction opens the SDK's developer windows: the debug overlay, the settings, the log, the achievements. | The user, 2026-12-11: "make sure your extra dev menus with L+R and D-pad are turned off by default with only the L+R+A+B+X+Y menu accessible by default". A developer's toml turns it on. |
+| `input_lr_zl_ab_lap` (port 621; false since port 715) | L+R+ZL starts the GPU A/B test lap. | The same: a development tool. |
+
+## 21. pgr4-nx's hand-off 6 (ports 728-731): the keys off
+
+| Key | Why off |
+|---|---|
+| `renut_lsfg_mode` (0) | Frame generation is the player's choice (the menu's row) and needs their own shader cache; not exact (generated frames) |
+| `renut_fxaa_fused`, `renut_smaa_fused` | The AA folded into the upscale: slower on the console (pgr4-nx) |
+| `renut_fxaa_copy` 4, `renut_fsr_masked` | The masked forms: slower (FXAA 2.40 ms, FSR 5.07) |
+| `renut_diag_bench_cycle` ("") | A console A/B tool |
+
+## 22. ds2-nx 0.0.6 / 0.0.7 (port 735)
+
+| Key | Why off |
+|---|---|
+| `xam_region_from_language` | A console's region is its hardware's; a game may change more than its text by region (50 Hz modes). Dark Souls II turns it on |
+
+## 23. LLVM BOLT (port 737)
+
+| Key | Why off |
+|---|---|
+| `RENUT_SWITCH_BOLT` (CMake) | A separate experiment: the NRO grows by its two reserves (176 MB) and only a BOLT pass uses the layout (docs/bolt-switch.md) |
+
+## 24. Three ports of 2026-12-12 (ports 739-752)
+
+| Key | Why off |
+|---|---|
+| `banjo_renut_heap_walk_every` (0) | 25-46 ms on the render thread with the malloc lock held, for a log line (port 744). 10 gives the heap's in-use figures every 5 minutes while a port's memory is looked at |
+| `RENUT_SUBMIT_RUN_DRAWS` (CMake, 6) | 14 gained 0.4-0.9 fps in one game, 30 lost 1.8 (port 745): a port whose drawing thread limits the frame measures it |
+| `RENUT_HOOK_BISECT` (CMake) | A porting diagnostic (port 746) |
+| `input_switch_handheld_last` | For scripted console runs only (port 748) |
+| `renut_early_depth_shaders` (empty) | Only a port knows which of its shaders cannot discard (port 751). Worth a look when the GPU limits the frame and a world shader with a clip of its own is the heaviest |
+| `renut_ms_resolve_draw` | No gain on the console: in Katamari at 4x the drawn colour resolves cost 0.875 ms a frame against the 2D engine's 0.375 (2026-12-12, A/B 613), and 11 of 27 checks had up to 610 of 921,600 texels off by 1 of 255 (port 752). It is off by default in Fallout 3's port, its source, too. A game with many resolves a frame may measure it again |
+
+## 25. NFSMW-Renut's fourth core (port 758)
+
+Off at the user's word (2026-12-14). The two lines go together; without them the Switch build does what it did before port 758.
+
+| Key | What it does |
+| --- | --- |
+| `switch_thread_cores` = `"NAME=0xF@3"` (empty) | A heavy game thread may use every core and prefers the fourth, so it does not wait there behind the system and the audio. NFSMW 25.0 -> 27.7 fps by its author's numbers; here it has only been shown to run, its final form not yet on a console. For a game that a second heavy thread limits |
+| `switch_overlay_own_thread` (false) | Status Monitor's frame rate from a thread of its own, and the heavy thread off the fourth core for `switch_overlay_core_gap_ms` (20) every 500 ms, so that the number keeps moving |
 
 ## Keeping this page
 

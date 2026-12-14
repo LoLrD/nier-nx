@@ -914,3 +914,23 @@ The user: "move the final build please and put it on my sd card and make it publ
   the logos, then the H.265 opening movie at 22-36 s.
 - **Shader records** for the installer: `tools/katamari_shader_files.py` again (`out/katamari_shader_files_102.json`):
   195 shaders, 111 in `default.xex`, 84 in 57 records of the game's files (6.4 MB to read).
+
+## 1.0.3 (2026-12-14)
+
+The user: "prepare a new release build of katamari please make sure it has the same settings as the previous release build make sure you PGO + LTO
+train it as well and increment the version", then "make sure logging is off besides crash logs", "release 1.0.3 publically".
+- **In it:** the base's ports 269 to 766: the game code of batches 1, 3 and 4, the memory predictor with Katamari's rules, the renderer's and the
+  kernel's later ports. Built from base commit 4a6dbdc5b with port 766's line.
+- **Settings:** both tomls are 1.0.2's, byte for byte. Of the 1,450 keys 1.0.2 had, two have another default
+  (`tools/cvar_default_diff.py --rev d36fd247c`): `banjo_renut_heap_walk_every` 0 (a diagnostic), and `frame_cap` "Game", which the player's toml sets
+  to "Off" and which paces nothing in a game that asks for every refresh. `log_level` "off" is built in: a session leaves no file in `logs/`.
+- **Training:** one console session of the instrumented NRO, the demos and the user's play: 9.0 MB of stream, 567 `.gcda`, largest arc count 554,075,956,
+  in `pgo-inplace/`. Instrumented without LTO, which the instrumented build does not need. Both builds were made at C:\renut-ultimate\base: a release build from
+  this profile needs its sources at that path (docs/building.md, section 4).
+- **Final:** PGO use, LTO, in place, release shaders; 73,290,020 bytes, SHA-256
+  0697961a1409644f24fdf7296aee73c0ecc27fdeb28b5d833c499537f0669739. `tools/pgo_profile_check.py`: no function of the draw path without its profile.
+  Its first link found port 766's fault.
+- **For the installer:** `tools/renut_release_shaders.py` again (the shader table's offsets had changed), `tools/katamari_shader_files.py` (195 shaders, 57
+  records), and the pipeline list of the console after that session (list version 9; 1.0.2's, version 7, is not read): 351 stage variants of 58 shaders.
+- **Traps:** `CMAKE_EXTRA` reaches only a new build folder: an instrumented folder kept an older profile folder's name, and the first merge added the session to
+  an older profile there. Look at the folder's CMakeCache.txt, and merge into an empty folder.
