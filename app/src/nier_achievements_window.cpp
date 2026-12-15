@@ -2,17 +2,12 @@
 
 #include <algorithm>
 #include <cfloat>
-#include <cmath>
 #include <cstdio>
 #include <ctime>
 #include <string>
 #include <vector>
 
-#include <imgui.h>
-
-#include <rex/cvar.h>
 #include <rex/logging.h>
-#include <rex/platform.h>
 #include <rex/runtime.h>
 #include <rex/system/achievement_manager.h>
 #include <rex/system/kernel_state.h>
@@ -21,64 +16,16 @@
 #include <rex/ui/overlay/achievement_icon_cache.h>
 
 #include "nier_achievements_ru.h"
-
-#if REX_PLATFORM_SWITCH
-extern "C" {
-struct NierPlFontData {
-  uint32_t type, offset, size;
-  void* address;
-};
-uint32_t plInitialize(int service_type);
-uint32_t plGetSharedFontByType(NierPlFontData* font, int shared_font_type);
-}
-#endif
+#include "nier_window_style.h"
 
 namespace nier {
 
 namespace {
 
-ImFont* g_main[2] = {};
-ImFont* g_small[2] = {};
-constexpr float kMainSize[2] = {22.0f, 33.0f};
-constexpr float kSmallSize[2] = {18.0f, 27.0f};
+using namespace style;
+
 constexpr uint32_t kShowUnachieved = 0x8;
 constexpr int kPageRows = 5;
-
-const ImVec4 kBlack(0.012f, 0.020f, 0.014f, 0.80f);
-const ImVec4 kText(0.880f, 1.000f, 0.900f, 1.00f);
-const ImVec4 kTextDim(0.500f, 0.660f, 0.540f, 1.00f);
-const ImVec4 kAccent(0.200f, 0.930f, 0.420f, 1.00f);
-const ImVec4 kAccentDim(0.090f, 0.420f, 0.190f, 1.00f);
-const ImVec4 kAccentDark(0.050f, 0.230f, 0.105f, 1.00f);
-const ImVec4 kPanel(0.030f, 0.060f, 0.038f, 1.00f);
-
-const ImGuiKey kGamepadKeys[] = {
-    ImGuiKey_GamepadFaceDown, ImGuiKey_GamepadFaceRight, ImGuiKey_GamepadFaceLeft, ImGuiKey_GamepadFaceUp,
-    ImGuiKey_GamepadDpadUp,   ImGuiKey_GamepadDpadDown,  ImGuiKey_GamepadDpadLeft, ImGuiKey_GamepadDpadRight,
-    ImGuiKey_GamepadL1,       ImGuiKey_GamepadR1,        ImGuiKey_GamepadL2,       ImGuiKey_GamepadR2,
-    ImGuiKey_GamepadStart,    ImGuiKey_GamepadBack,      ImGuiKey_GamepadL3,       ImGuiKey_GamepadR3,
-    ImGuiKey_Escape,          ImGuiKey_F8,               ImGuiKey_Enter,
-};
-
-bool Russian() {
-  static const bool ru = !rex::cvar::GetFlagByName("nier_language_dir").empty();
-  return ru;
-}
-
-const char* T(const char* ru, const char* en) { return Russian() ? ru : en; }
-
-int Big(const ImGuiIO& io) { return io.DisplaySize.y > 900.0f ? 1 : 0; }
-
-ImFont* InAtlas(const ImGuiIO& io, ImFont* font) {
-  return font && io.Fonts && io.Fonts->Fonts.contains(font) ? font : nullptr;
-}
-
-ImU32 U32(const ImVec4& c, float alpha = 1.0f) { return ImGui::GetColorU32(ImVec4(c.x, c.y, c.z, c.w * alpha)); }
-
-bool Pressed(ImGuiKey a, ImGuiKey b = ImGuiKey_None, ImGuiKey c = ImGuiKey_None, bool repeat = true) {
-  return ImGui::IsKeyPressed(a, repeat) || (b != ImGuiKey_None && ImGui::IsKeyPressed(b, repeat)) ||
-         (c != ImGuiKey_None && ImGui::IsKeyPressed(c, repeat));
-}
 
 std::string UnlockDate(uint64_t filetime) {
   const std::time_t time = std::time_t(filetime / 10000000ULL - 11644473600ULL);
@@ -118,25 +65,6 @@ std::vector<Entry> Entries(const rex::system::AchievementManager& manager) {
 
 }  // namespace
 
-void AddAchievementsFonts(ImFontAtlas* atlas) {
-#if REX_PLATFORM_SWITCH
-  plInitialize(0);
-  NierPlFontData font{};
-  if (plGetSharedFontByType(&font, 0) != 0 || !font.address || !font.size) return;
-  static const ImWchar kRanges[] = {0x0020, 0x017F, 0x0400, 0x045F, 0x2010, 0x2027, 0};
-  ImFontConfig config;
-  config.FontDataOwnedByAtlas = false;
-  config.OversampleH = 2;
-  config.OversampleV = 1;
-  for (int big : {0, 1}) {
-    g_main[big] = atlas->AddFontFromMemoryTTF(font.address, int(font.size), kMainSize[big], &config, kRanges);
-    g_small[big] = atlas->AddFontFromMemoryTTF(font.address, int(font.size), kSmallSize[big], &config, kRanges);
-  }
-#else
-  (void)atlas;
-#endif
-}
-
 AchievementsWindow::AchievementsWindow(rex::ui::ImGuiDrawer* drawer, std::function<rex::Runtime*()> runtime,
                                        std::function<rex::ui::ImmediateDrawer*()> immediate_drawer)
     : rex::ui::ImGuiDialog(drawer), runtime_(std::move(runtime)), immediate_drawer_(std::move(immediate_drawer)) {
@@ -167,10 +95,6 @@ void AchievementsWindow::Open() {
 void AchievementsWindow::BeginClose() {
   state_ = State::kClosing;
   REXLOG_INFO("[nier] achievements: closed");
-}
-
-bool AchievementsWindow::AnyButtonDown() const {
-  return std::any_of(std::begin(kGamepadKeys), std::end(kGamepadKeys), [](ImGuiKey k) { return ImGui::IsKeyDown(k); });
 }
 
 rex::system::AchievementManager* AchievementsWindow::Achievements() const {
@@ -215,37 +139,17 @@ void AchievementsWindow::OnDraw(ImGuiIO& io) {
     }
   }
 
-  ImFont* main = InAtlas(io, g_main[Big(io)]);
-  ImFont* small = InAtlas(io, g_small[Big(io)]);
+  ImFont* main = MainFont(io);
+  ImFont* small = SmallFont(io);
   const float scale = main ? 1.0f : std::max(1.0f, io.DisplaySize.y / 720.0f) * 1.55f;
-  if (main) ImGui::PushFont(main, kMainSize[Big(io)]);
 
-  const ImVec2 pad(22.0f, 14.0f);
-  const float win_w = std::floor(io.DisplaySize.x * 0.88f);
-  const float win_h = std::floor(io.DisplaySize.y * 0.92f);
-  ImGui::SetNextWindowPos(ImVec2(std::floor((io.DisplaySize.x - win_w) * 0.5f), std::floor((io.DisplaySize.y - win_h) * 0.5f)),
-                          ImGuiCond_Always);
-  ImGui::SetNextWindowSize(ImVec2(win_w, win_h), ImGuiCond_Always);
-  ImGui::SetNextWindowFocus();
-  ImGui::PushStyleColor(ImGuiCol_WindowBg, kBlack);
-  ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0, 0, 0, 0));
-  ImGui::PushStyleColor(ImGuiCol_Border, kAccent);
-  ImGui::PushStyleColor(ImGuiCol_Text, kText);
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 10.0f);
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 2.0f);
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, pad);
-  ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, 0.0f));
-  const ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
-                                 ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings |
-                                 ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoScrollbar |
-                                 ImGuiWindowFlags_NoScrollWithMouse;
-  if (ImGui::Begin("##nier_achievements", nullptr, flags)) {
+  if (Begin(io, "##nier_achievements", 0.88f, 0.92f)) {
     if (!main) ImGui::SetWindowFontScale(scale);
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const float width = ImGui::GetContentRegionAvail().x;
     const float font = ImGui::GetFontSize();
     ImFont* text_font = small ? small : ImGui::GetFont();
-    const float text_size = small ? kSmallSize[Big(io)] : font * 0.8f;
+    const float text_size = small ? SmallSize(io) : font * 0.8f;
 
     int unlocked = 0, earned = 0, total = 0;
     for (const Entry& e : entries) {
@@ -330,10 +234,7 @@ void AchievementsWindow::OnDraw(ImGuiIO& io) {
                 T("Вверх/вниз: выбор   L/R: на 5 строк   B или +: закрыть",
                   "Up/Down: select   L/R: 5 rows   B or +: close"));
   }
-  ImGui::End();
-  ImGui::PopStyleVar(4);
-  ImGui::PopStyleColor(4);
-  if (main) ImGui::PopFont();
+  End(io);
 }
 
 }  // namespace nier

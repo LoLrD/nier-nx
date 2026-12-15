@@ -70,6 +70,8 @@ PACKER=tools/switch/build_nsp.py tools/mac/build_forwarder.sh` writes `out/nsp/n
 installer's H.265 movies and Opus sound, about 7 GB without them; needs your console's `prod.keys` in `~/.switch/`). It
 installs over the older nier-nx's NSP (the same title ID), runs on four cores, and keeps saves, settings and the shader
 cache in `switch/nier-nx/`. A card formatted FAT32 takes no file over 4 GB: install a bigger NSP over USB (DBI).
+With `DEV_NRO_PATH=sdmc:/switch/nier-nx/nier-nx-dev.nro` the NSP's loader starts that NRO instead of its own while the
+file is on the card (still with the NSP's data): for tests, put only a new NRO there by FTP; delete it to go back.
 [docs/nier-ultimate-notes.md](docs/nier-ultimate-notes.md) has the port's journal, [docs/](docs/README.md) the base's.
 
 ## Credits

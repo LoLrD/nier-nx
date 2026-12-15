@@ -5,6 +5,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 IMAGE="${DEVKITA64_IMAGE:-gtav-ultimate-build}"
 NRO_PATH="${NRO_PATH:-sdmc:/switch/nier-nx/nier-nx.nro}"
 NRO_ARGV="${NRO_ARGV:-$NRO_PATH}"
+DEV_NRO_PATH="${DEV_NRO_PATH:-}"
 PACKER="${PACKER:-$ROOT/tools/switch/build_forwarder.py}"
 HBLOADER_URL="https://github.com/switchbrew/nx-hbloader.git"
 HBLOADER_COMMIT="82b95122c5ae8dc059bf23893ba7623c72c86773"
@@ -19,10 +20,10 @@ if [[ ! -d "$SRC/.git" ]]; then
 fi
 git -C "$SRC" checkout -q --force "$HBLOADER_COMMIT"
 
-python3 -I - "$SRC/source/main.c" "$NRO_PATH" "$NRO_ARGV" <<'PY'
+python3 -I - "$SRC/source/main.c" "$NRO_PATH" "$NRO_ARGV" "$DEV_NRO_PATH" <<'PY'
 import sys
 
-path, nro, argv = sys.argv[1], sys.argv[2], sys.argv[3]
+path, nro, argv, dev = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
 text = open(path).read()
 edits = [
     ('#define DEFAULT_NRO "sdmc:/hbmenu.nro"', f'#define DEFAULT_NRO "{nro}"\n#define DEFAULT_ARGV "{argv}"'),
@@ -42,6 +43,14 @@ edits = [
     ('    nroEntrypointTrampoline(&entries[0], -1, g_nroAddr);',
      '    g_forwarded = true;\n    nroEntrypointTrampoline(&entries[0], -1, g_nroAddr);'),
 ]
+if dev:
+    edits += [
+        (f'#define DEFAULT_ARGV "{argv}"', f'#define DEFAULT_ARGV "{argv}"\n#define DEV_NRO "{dev}"'),
+        ('    const bool from_romfs = strncmp(g_nextNroPath, "romfs:/", 7) == 0;\n',
+         '    if (strcmp(g_nextNroPath, DEFAULT_NRO) == 0 && access(DEV_NRO, F_OK) == 0)\n'
+         '        strcpy(g_nextNroPath, DEV_NRO);\n'
+         '    const bool from_romfs = strncmp(g_nextNroPath, "romfs:/", 7) == 0;\n'),
+    ]
 for old, new in edits:
     if text.count(old) != 1:
         sys.exit(f"error: nx-hbloader {path} changed: {old!r} not found once")

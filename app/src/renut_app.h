@@ -25,6 +25,9 @@
 #include "profiler/profiler.h"
 #include "profiler/profiler_overlay.h"
 #include "nier_achievements_window.h"
+#include "nier_debug.h"
+#include "nier_debug_window.h"
+#include "nier_window_style.h"
 #include "nier_options_menu.h"
 #include "nier_packaged.h"
 #include "shader_prep_screen.h"  // S4ep2-XBLA-nx: the "Preparing shaders" screen (s4ep2_prepare_shaders_list)
@@ -132,7 +135,7 @@ public:
     //     rex::cvar::LoadConfig("renut.toml");
     // }
 
-    void OnConfigureFonts(ImFontAtlas* atlas) override { nier::AddAchievementsFonts(atlas); }
+    void OnConfigureFonts(ImFontAtlas* atlas) override { nier::style::AddFonts(atlas); }
 
     void OnCreateDialogs(rex::ui::ImGuiDrawer* drawer) override {
 #if BANJO_RENUT_RENDERER
@@ -170,6 +173,8 @@ public:
         // S4ep2-XBLA-nx (2026-11-19): the shaders prepared before the game (s4ep2_prepare_shaders_list); no frame asked
         // for unless that runs (Switch builds only).
         RegisterShaderPrepScreen(drawer);
+        if (nier::DebugOn())
+            debug_window_ = std::make_unique<nier::DebugWindow>(drawer, [this] { return runtime(); });
 #if REX_PLATFORM_SWITCH
         achievements_window_ = std::make_unique<nier::AchievementsWindow>(drawer, [this] { return runtime(); },
                                                                           [this] { return immediate_drawer(); });
@@ -466,6 +471,7 @@ private:
     std::unique_ptr<FpsOverlayDialog> fps_dialog_;
     std::unique_ptr<ProfilerOverlayDialog> profiler_dialog_;
     std::unique_ptr<nier::AchievementsWindow> achievements_window_;
+    std::unique_ptr<nier::DebugWindow> debug_window_;
     std::thread census_reporter_;  // port 395 (Gears-NX): the census under the emulated GPU (OnPostSetup)
     std::thread apm_thread_;       // port 395 (Gears-NX): the handheld GPU profile (OnPreSetup)
     std::atomic<bool> census_stop_{false};

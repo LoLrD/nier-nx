@@ -6,7 +6,6 @@
 
 #include <rex/ui/imgui_dialog.h>
 
-struct ImFontAtlas;
 struct ImGuiIO;
 
 namespace rex {
@@ -21,8 +20,6 @@ class ImmediateDrawer;
 }  // namespace rex
 
 namespace nier {
-
-void AddAchievementsFonts(ImFontAtlas* atlas);
 
 class AchievementsWindow : public rex::ui::ImGuiDialog {
  public:
@@ -41,7 +38,6 @@ class AchievementsWindow : public rex::ui::ImGuiDialog {
 
   void Open();
   void BeginClose();
-  bool AnyButtonDown() const;
   rex::system::AchievementManager* Achievements() const;
   void DrawList(float height);
 

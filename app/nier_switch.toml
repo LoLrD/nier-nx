@@ -10,3 +10,7 @@ frame_cap = "30"
 
 # Language: "System" (the console's), "Russian", "English", "French" or "German". Applied at the next start.
 language = "System"
+
+# Debug window on L+R+PLUS: jumps to scenes with your character, the frame's times, the clocks and the memory.
+# For bug reports; false (the default) leaves it out.
+nier_debug = false

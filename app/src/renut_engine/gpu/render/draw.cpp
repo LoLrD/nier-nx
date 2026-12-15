@@ -1614,6 +1614,7 @@ constexpr u32 kMaxCacheDrops = 3;
 constexpr uint64_t kStreamCacheIdleFrames = 3600;
 constexpr uint64_t kStreamCacheMaxBytes = 768ull << 20;
 uint64_t g_stream_cache_bytes = 0;
+std::atomic<uint64_t> g_stream_cache_bytes_shown{0};
 uint64_t g_stream_cache_frame = 0;
 // sasrt-nx (2026-10-21, sasrt_renut_exports_held): written-back export results by physical base, the frame they were written
 // back, and the replaced or expired ones the pending fills may still point into (freed at the flush).
@@ -25861,6 +25862,7 @@ void WholeCensusLocked() {
 }
 
 void AdvanceStreamCacheFrameLocked() {
+  g_stream_cache_bytes_shown.store(g_stream_cache_bytes, std::memory_order_relaxed);
   SasrtKickCopiesFrame();  // sasrt-nx (2026-12-02, sasrt_renut_kick_stream_copies)
   banjo::renut_gpu::ResolveTraceFrameStart();
   SweepUnusedTargetsLocked();  // port 145 (tw2de_nx's, banjo_renut_keep_unused_targets): nothing kept when off
@@ -26135,6 +26137,8 @@ void AdvanceStreamCacheFrameLocked() {
   DropIdleFetchCopies(idle_frames);  // banjo-nx (2026-10-27, banjo_renut_fetch_cache)
   banjo::renut_gpu::CountStreamCachePressure(refused, pressure ? bytes_before - g_stream_cache_bytes : 0);
 }
+
+uint64_t StreamCacheBytes() { return g_stream_cache_bytes_shown.load(std::memory_order_relaxed); }
 
 StreamCacheMemory StreamCacheMemoryLocked() {
   StreamCacheMemory usage;

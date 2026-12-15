@@ -143,6 +143,8 @@ std::string FindStackProfileFlag() {
   return {};
 }
 std::atomic<bool> g_stacks_active{false};
+std::atomic<u32> g_clocks_mhz[3]{};
+std::atomic<float> g_soc_degrees{0.0f};
 constexpr u64 kReportSeconds = 10;
 /*
  * Let the game start first. This only delays stack sampling and the first report, which read the
@@ -989,6 +991,8 @@ void Report(u64 elapsed_ticks, u64 tick_freq, u64 counters_last[kCounterCount],
       tsSessionGetTemperature(&ts_soc, &degrees_soc);
       tsSessionGetTemperature(&ts_board, &degrees_board);
     }
+    for (unsigned i = 0; i < 3; ++i) g_clocks_mhz[i].store(hz[i] / 1000000, std::memory_order_relaxed);
+    g_soc_degrees.store(degrees_soc, std::memory_order_relaxed);
     std::fprintf(f,
                  "     clocks: CPU %.1f MHz, GPU %.1f MHz, memory %.1f MHz%s | process cores %u "
                  "(mask 0x%llX) | SoC %.1f C, board %.1f C%s\n",
@@ -2205,6 +2209,11 @@ void __wrap_svcSleepThread(s64 nano) {
 // asura-nx: whether stack sampling runs (the profiler overlay's pacing panel says it).
 bool RexSwitchPerfStacksActive(void) {
   return g_stacks_active.load(std::memory_order_relaxed);
+}
+
+void RexSwitchPerfClocks(u32 mhz[3], float* soc_degrees) {
+  for (unsigned i = 0; i < 3; ++i) mhz[i] = g_clocks_mhz[i].load(std::memory_order_relaxed);
+  *soc_degrees = g_soc_degrees.load(std::memory_order_relaxed);
 }
 
 // A long frame, in armGetSystemTick ticks (see WindowHitch).

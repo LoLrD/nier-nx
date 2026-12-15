@@ -360,6 +360,7 @@ void BuildButtonTables() {
 
 // blur-nx (2026-11-18): the game menu's buttons (input_menu_combo; SetGameMenuCombo): 0 until Setup sets them.
 std::atomic<uint64_t> g_game_menu_combo{0};
+std::atomic<uint64_t> g_debug_menu_combo{0};
 
 // "A+B+X+Y+L+R" -> their buttons; 0 when a name is unknown or there are fewer than two.
 uint64_t ParseMenuCombo(const std::string& text) {
@@ -1320,13 +1321,16 @@ void SwitchInputDriver::Poll(size_t index) {
   // reach the game again when one of those is let go.
   {
     constexpr uint64_t kHeldFirst = HidNpadButton_L | HidNpadButton_R | HidNpadButton_ZL | HidNpadButton_ZR;
-    const uint64_t combo = g_game_menu_combo.load(std::memory_order_relaxed);
     static const bool whole_hidden = REXCVAR_GET(asura_input_menu_combo_whole_hidden);  // asura-nx
-    if (whole_hidden && combo != 0 && (held & combo) == combo)
-      held &= ~combo;
-    const uint64_t first = combo & kHeldFirst;
-    if (std::popcount(first) >= 2 && (held & first) == first)
-      held &= ~(combo & ~first);
+    const uint64_t pressed = held;
+    for (const uint64_t combo : {g_game_menu_combo.load(std::memory_order_relaxed),
+                                 g_debug_menu_combo.load(std::memory_order_relaxed)}) {
+      if (whole_hidden && combo != 0 && (pressed & combo) == combo)
+        held &= ~combo;
+      const uint64_t first = combo & kHeldFirst;
+      if (std::popcount(first) >= 2 && (pressed & first) == first)
+        held &= ~(combo & ~first);
+    }
   }
   X_INPUT_GAMEPAD gamepad{};
   ButtonTable table;  // blur-nx (2026-11-18): a copy (the game menu may rebuild the maps meanwhile)
@@ -1554,33 +1558,37 @@ void SwitchInputDriver::DispatchMenuShortcuts(Slot& slot, uint64_t held) {
    * with the start button"): the six held together open the game menu, the application's F8 bind (on the UI thread,
    * as the menus above). The menu closes itself on + and owns every button meanwhile (rex::ui::GameInputBlocked).
    */
-  const uint64_t kBitGameMenu = uint64_t(1) << 10;
-  const uint64_t kGameMenu = g_game_menu_combo.load(std::memory_order_relaxed);  // input_menu_combo
-  const bool game_menu_now = kGameMenu != 0 && (held & kGameMenu) == kGameMenu;
-  const bool game_menu_before = (slot.menu_shortcuts & kBitGameMenu) != 0;
-  // Port 182 (from blur-nx, its b3108d23 of 2026-11-18; RR6's finding in Ryujinx with three pads connected): one press
-  // of the combo seen by several slots at once (the same buttons on more than one pad) sent F8 once per slot in the same
-  // millisecond, and the menu opened and closed again. One dispatch per 500 ms across all slots: a press of the six
-  // buttons is one.
-  static std::atomic<int64_t> game_menu_last_ms{INT64_MIN / 2};
-  const int64_t game_menu_now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-                                       std::chrono::steady_clock::now().time_since_epoch())
-                                       .count();
-  int64_t game_menu_prev_ms = game_menu_last_ms.load(std::memory_order_relaxed);
-  if (game_menu_now && !game_menu_before && game_menu_now_ms - game_menu_prev_ms >= 500 &&
-      game_menu_last_ms.compare_exchange_strong(game_menu_prev_ms, game_menu_now_ms, std::memory_order_relaxed)) {
-    auto press = [] {
-      rex::ui::KeyEvent keystroke(nullptr, rex::ui::VirtualKey::kF8, 1, false, false, false, false, false);
-      rex::ui::ProcessKeyEvent(keystroke);
-    };
-    rex::ui::Window* const window = window_ui_.load(std::memory_order_acquire);
-    if (!window || !window->app_context().CallInUIThread(press)) {
-      press();
+  auto menu_combo = [this, &slot, held](uint64_t combo, uint64_t bit, std::atomic<int64_t>& last_ms,
+                                        rex::ui::VirtualKey key, const char* name) {
+    const bool now = combo != 0 && (held & combo) == combo;
+    const bool before = (slot.menu_shortcuts & bit) != 0;
+    // Port 182 (from blur-nx, its b3108d23 of 2026-11-18; RR6's finding in Ryujinx with three pads connected): one press
+    // of the combo seen by several slots at once (the same buttons on more than one pad) sent F8 once per slot in the same
+    // millisecond, and the menu opened and closed again. One dispatch per 500 ms across all slots: a press of the six
+    // buttons is one.
+    const int64_t now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                               std::chrono::steady_clock::now().time_since_epoch())
+                               .count();
+    int64_t prev_ms = last_ms.load(std::memory_order_relaxed);
+    if (now && !before && now_ms - prev_ms >= 500 &&
+        last_ms.compare_exchange_strong(prev_ms, now_ms, std::memory_order_relaxed)) {
+      auto press = [key] {
+        rex::ui::KeyEvent keystroke(nullptr, key, 1, false, false, false, false, false);
+        rex::ui::ProcessKeyEvent(keystroke);
+      };
+      rex::ui::Window* const window = window_ui_.load(std::memory_order_acquire);
+      if (!window || !window->app_context().CallInUIThread(press)) {
+        press();
+      }
+      REXLOG_INFO("menu shortcut: {}", name);
     }
-    REXLOG_INFO("menu shortcut: the game menu (input_menu_combo)");
-  }
-  slot.menu_shortcuts =
-      game_menu_now ? (slot.menu_shortcuts | kBitGameMenu) : (slot.menu_shortcuts & ~kBitGameMenu);
+    slot.menu_shortcuts = now ? (slot.menu_shortcuts | bit) : (slot.menu_shortcuts & ~bit);
+  };
+  static std::atomic<int64_t> game_menu_last_ms{INT64_MIN / 2}, debug_menu_last_ms{INT64_MIN / 2};
+  menu_combo(g_game_menu_combo.load(std::memory_order_relaxed), uint64_t(1) << 10, game_menu_last_ms,
+             rex::ui::VirtualKey::kF8, "the game menu (input_menu_combo)");
+  menu_combo(g_debug_menu_combo.load(std::memory_order_relaxed), uint64_t(1) << 11, debug_menu_last_ms,
+             rex::ui::VirtualKey::kF9, "the debug menu");
 }
 
 // Port 694: the console mode from the system (docked; the handheld pad connected and of the handheld style), logged when
@@ -2075,6 +2083,14 @@ bool SetGameMenuCombo(const std::string& text) {
   if (mask == 0) return false;
   g_game_menu_combo.store(mask, std::memory_order_relaxed);
   REXLOG_INFO("game menu buttons: {}", text);
+  return true;
+}
+
+bool SetDebugMenuCombo(const std::string& text) {
+  const uint64_t mask = ParseMenuCombo(text);
+  if (mask == 0) return false;
+  g_debug_menu_combo.store(mask, std::memory_order_relaxed);
+  REXLOG_INFO("debug menu buttons: {}", text);
   return true;
 }
 

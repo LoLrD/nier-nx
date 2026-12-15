@@ -21,6 +21,8 @@
 #include <rex/ppc/func.h>
 #include <rex/system/xmemory.h>
 
+#include "nier_debug.h"
+
 #if RENUT_NXVIDEO
 #include "nxvideo.h"
 #endif
@@ -442,6 +444,24 @@ void ShowHevc(uint8_t* base, uint32_t id, uint32_t index, const Planes& pl, uint
     if (log) NxvLine(dc);
   }
 }
+
+int OpenDecoders() {
+  std::lock_guard<std::mutex> lock(g_mutex);
+  return int(std::count_if(g_decoders.begin(), g_decoders.end(), [](const auto& entry) { return entry.second.d; }));
+}
+
+int CloseDecoders() {
+  std::lock_guard<std::mutex> lock(g_mutex);
+  int closed = 0;
+  for (auto& [id, dc] : g_decoders) {
+    if (!dc.d) continue;
+    nxv_close(dc.d);
+    ++closed;
+  }
+  g_decoders.clear();
+  REXLOG_INFO("[hevc] {} decoder(s) closed from the debug window", closed);
+  return closed;
+}
 #else
 void ShowHevc(uint8_t* base, uint32_t id, uint32_t, const Planes& pl, uint32_t w, uint32_t h) {
   for (uint32_t y = 0; y < h; ++y) std::memset(Host(base, pl.y + y * pl.y_pitch), 0x80, w);
@@ -460,6 +480,18 @@ void ShowHevc(uint8_t* base, uint32_t id, uint32_t, const Planes& pl, uint32_t w
 std::atomic<int> g_diag_i{0}, g_diag_p{0}, g_diag_b{0}, g_diag_frames{0};
 
 }  // namespace
+
+namespace nier {
+
+#if RENUT_NXVIDEO
+int HevcOpenDecoders() { return OpenDecoders(); }
+int HevcCloseDecoders() { return CloseDecoders(); }
+#else
+int HevcOpenDecoders() { return 0; }
+int HevcCloseDecoders() { return 0; }
+#endif
+
+}  // namespace nier
 
 REX_HOOK_RAW(sub_82625E00) {
   if (!TaggedSlice(ctx, base, "I", g_diag_i)) __imp__sub_82625E00(ctx, base);

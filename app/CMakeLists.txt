@@ -461,6 +461,8 @@ set(RENUT_SOURCES
     src/nier_archive_patches.cpp
     src/nier_achievements_ru.cpp
     src/nier_achievements_window.cpp
+    src/nier_window_style.cpp
+    src/nier_debug_window.cpp
     src/nier_language.cpp
     src/nier_switch_prompts.cpp
     src/language_patches.cpp
@@ -470,6 +472,7 @@ set(RENUT_SOURCES
     src/nier_packaged.cpp
     src/nier_lua_log.cpp
     src/nier_hevc_movies.cpp
+    src/nier_debug_jump.cpp
     src/nier_adx_opus.cpp
     src/gamer_picture.cpp  # pokersmash-nx (2026-11-25): the gamer picture from a Switch user's icon (keys off here)
     src/shader_prep_screen.cpp  # S4ep2-XBLA-nx: the "Preparing shaders" screen (s4ep2_prepare_shaders_list)

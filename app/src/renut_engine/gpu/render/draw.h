@@ -567,5 +567,6 @@ struct StreamCacheMemory {
   size_t index_ranges = 0;
 };
 StreamCacheMemory StreamCacheMemoryLocked();
+uint64_t StreamCacheBytes();
 
 } // namespace renut::gpu
