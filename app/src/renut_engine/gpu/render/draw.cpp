@@ -15547,16 +15547,14 @@ const VertexDeclarationRecord *GuestDeclarationLocked(u32 declaration_va) {
     return nullptr;
   const u8 *first = bytes + kDeclarationElementsOffset;
   const auto *elements = reinterpret_cast<const GuestVertexElement *>(first);
-  u32 count = 0;
-  while (count < kGuestDeclarationMaxElements && u32(elements[count].Type) != kDeclTypeUnused)
-    ++count;
-  if (count == kGuestDeclarationMaxElements) {  // no end: the object's own count
-    count = words[kGuestDeclarationCountOffset / 4];
-    if (count > kGuestDeclarationMaxElements)
+  u32 count = words[kGuestDeclarationCountOffset / 4];
+  if (!count || count > kGuestDeclarationMaxElements) {
+    count = 0;
+    while (count < kGuestDeclarationMaxElements && u32(elements[count].Type) != kDeclTypeUnused)
+      ++count;
+    if (!count || count == kGuestDeclarationMaxElements)
       return nullptr;
   }
-  if (!count)
-    return nullptr;
   const uint64_t hash = XXH3_64bits(first, count * 12);
   if (last && declaration_va == last_va && hash == last_hash)
     return last;
