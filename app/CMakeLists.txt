@@ -132,13 +132,8 @@ endif()
 # about 1.2 million a second on the PC; blur-nx's console +4.6 % fps). OFF by default in the PC build, which stays
 # exact: the census counts what the Switch build changes only where the mode still switches
 # (tools/cg13_census.ps1). An existing build folder keeps its cached value: -DBLUR_FPCR_ONE_MODE=ON / OFF changes it.
-if(REXGLUE_PLATFORM_SWITCH)
-    set(_blur_fpcr_one_mode_default ON)
-else()
-    set(_blur_fpcr_one_mode_default OFF)
-endif()
 option(BLUR_FPCR_ONE_MODE "All guest float code in the flush mode (no FPCR switches; not bit-exact for scalar denormals)"
-       ${_blur_fpcr_one_mode_default})
+       OFF)
 if(BLUR_FPCR_ONE_MODE)
     add_compile_definitions(REX_FPCR_ONE_MODE)
 endif()
