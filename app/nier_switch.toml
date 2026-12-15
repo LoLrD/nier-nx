@@ -2,11 +2,13 @@
 # Every other setting is built into the NRO (app/nier_switch_defaults.toml).
 # Delete this file and the game writes it again at the next start.
 
-# Edge smoothing (MSAA): 1 (off), 2 or 4 (the default). More is smoother and loads the GPU.
-msaa_level = 4
+# Edge smoothing (MSAA) in handheld mode and when docked: 1 (off), 2 or 4 (the default). More is smoother and loads the GPU.
+msaa_level_handheld = 4
+msaa_level_docked = 4
 
-# Frame rate cap: "30" (the default) or "Off" (up to the screen's refresh rate).
-frame_cap = "30"
+# Frame rate cap in handheld mode and when docked: "30" (the default) or "Off" (up to the screen's refresh rate).
+frame_cap_handheld = "30"
+frame_cap_docked = "30"
 
 # Language: "System" (the console's), "Russian", "English", "French" or "German". Applied at the next start.
 language = "System"

@@ -7,6 +7,7 @@
 #include <functional>
 #include <map>
 #include <mutex>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -22,6 +23,17 @@
 #include <rex/system/xmemory.h>
 
 void BlurSetFrameCapLive(int fps);
+
+namespace renut::gpu {
+bool ConsoleDocked();
+}
+
+REXCVAR_DEFINE_STRING(frame_cap_handheld, "30", "NieR",
+                      "Frame rate cap in handheld mode: \"30\" or \"Off\" (up to the screen's refresh rate)")
+    .allowed({"30", "Off"});
+REXCVAR_DEFINE_STRING(frame_cap_docked, "30", "NieR",
+                      "Frame rate cap when docked: \"30\" or \"Off\" (up to the screen's refresh rate)")
+    .allowed({"30", "Off"});
 
 namespace blur {
 std::atomic<bool> g_renut_game_menu_open{false};
@@ -95,8 +107,8 @@ struct Menu {
   std::atomic<int> title_return{0};
   std::atomic<int> return_row{-1};
   std::atomic<uint32_t> events{0};
-  std::atomic<int> frame_cap{0};
-  std::atomic<int> msaa{0};
+  std::atomic<int> frame_cap[2] = {0, 0};
+  std::atomic<int> msaa[2] = {0, 0};
   std::atomic<int> language{0};
   int pending = 0;
   uint32_t state = kSettingsState;
@@ -153,6 +165,21 @@ int Step(int index, int dir, size_t count) {
 }
 
 std::string Quoted(const char* value) { return std::string("\"") + value + "\""; }
+
+constexpr const char* kFrameCapKeys[2] = {"frame_cap_handheld", "frame_cap_docked"};
+constexpr const char* kMsaaKeys[2] = {"msaa_level_handheld", "msaa_level_docked"};
+
+int Mode() { return renut::gpu::ConsoleDocked() ? 1 : 0; }
+
+std::string ModeName() { return Mode() ? T(" (в доке)", " (Docked)") : T(" (портатив)", " (Handheld)"); }
+
+void ApplyModeFrameCap() {
+  static int last = -1;
+  const int mode = Mode();
+  if (mode == last) return;
+  last = mode;
+  BlurSetFrameCapLive(g.frame_cap[mode].load() == 0 ? 30 : 0);
+}
 
 uint32_t GuestString(const std::string& text) {
   static std::mutex mutex;
@@ -223,26 +250,30 @@ std::vector<Row> BuildPage(int page, uint32_t* selected) {
   std::vector<Row> rows;
   if (page == kPageGraphics) {
     Row frame;
-    frame.text = [] { return T("Частота кадров", "Frame Rate"); };
-    frame.value = [] { return Name(kFrameCaps[size_t(g.frame_cap.load())]); };
-    frame.help = T("30 к/с или без ограничения, до частоты экрана.",
-                   "30 fps, or no limit up to the screen's refresh rate.");
+    frame.text = [] { return T("Частота кадров", "Frame Rate") + ModeName(); };
+    frame.value = [] { return Name(kFrameCaps[size_t(g.frame_cap[Mode()].load())]); };
+    frame.help = T("30 к/с или без ограничения, до частоты экрана. Для портатива и дока отдельно.",
+                   "30 fps, or no limit up to the screen's refresh rate. Set apart for handheld and docked.");
     frame.act = [](int dir) {
-      const int i = Step(g.frame_cap, dir, kFrameCaps.size());
-      g.frame_cap = i;
+      const int mode = Mode();
+      const int i = Step(g.frame_cap[mode], dir, kFrameCaps.size());
+      g.frame_cap[mode] = i;
       BlurSetFrameCapLive(i == 0 ? 30 : 0);
-      g.edits["frame_cap"] = Quoted(kFrameCaps[size_t(i)].value);
+      rex::cvar::SetFlagByName(kFrameCapKeys[mode], kFrameCaps[size_t(i)].value);
+      g.edits[kFrameCapKeys[mode]] = Quoted(kFrameCaps[size_t(i)].value);
     };
     rows.push_back(std::move(frame));
     Row msaa;
-    msaa.text = [] { return T("Сглаживание", "Anti-Aliasing"); };
-    msaa.value = [] { return Name(kMsaaLevels[size_t(g.msaa.load())]); };
-    msaa.help = T("Сглаживает края. 2x и 4x нагружают видеочип.", "Smooths edges. 2x and 4x load the GPU.");
+    msaa.text = [] { return T("Сглаживание", "Anti-Aliasing") + ModeName(); };
+    msaa.value = [] { return Name(kMsaaLevels[size_t(g.msaa[Mode()].load())]); };
+    msaa.help = T("Сглаживает края. 2x и 4x нагружают видеочип. Для портатива и дока отдельно.",
+                  "Smooths edges. 2x and 4x load the GPU. Set apart for handheld and docked.");
     msaa.act = [](int dir) {
-      const int i = Step(g.msaa, dir, kMsaaLevels.size());
-      g.msaa = i;
-      rex::cvar::SetFlagByName("msaa_level", kMsaaLevels[size_t(i)].value);
-      g.edits["msaa_level"] = kMsaaLevels[size_t(i)].value;
+      const int mode = Mode();
+      const int i = Step(g.msaa[mode], dir, kMsaaLevels.size());
+      g.msaa[mode] = i;
+      rex::cvar::SetFlagByName(kMsaaKeys[mode], kMsaaLevels[size_t(i)].value);
+      g.edits[kMsaaKeys[mode]] = kMsaaLevels[size_t(i)].value;
     };
     rows.push_back(std::move(msaa));
   } else {
@@ -662,10 +693,28 @@ void ReplaceVulkanSettings(const std::filesystem::path& path, std::string_view p
   out << text;
 }
 
+std::set<std::string> KeysInFile(const std::filesystem::path& path) {
+  std::set<std::string> keys;
+  std::ifstream in(path, std::ios::binary);
+  for (std::string line; std::getline(in, line);) {
+    for (const char* key : {kFrameCapKeys[0], kFrameCapKeys[1], kMsaaKeys[0], kMsaaKeys[1]}) {
+      if (IsKeyLine(line, key)) keys.insert(key);
+    }
+  }
+  return keys;
+}
+
 void InstallOptionsMenu(std::filesystem::path config_path) {
   g.config_path = std::move(config_path);
-  g.frame_cap = rex::cvar::GetFlagByName("frame_cap") == "30" ? 0 : 1;
-  g.msaa = IndexOf(kMsaaLevels, rex::cvar::GetFlagByName("msaa_level"));
+  const std::set<std::string> own = KeysInFile(g.config_path);
+  const std::string frame_cap = rex::cvar::GetFlagByName("frame_cap") == "30" ? "30" : "Off";
+  const std::string msaa_level = rex::cvar::GetFlagByName("msaa_level");
+  for (int mode = 0; mode < 2; ++mode) {
+    if (!own.count(kFrameCapKeys[mode])) rex::cvar::SetFlagByName(kFrameCapKeys[mode], frame_cap);
+    if (!own.count(kMsaaKeys[mode])) rex::cvar::SetFlagByName(kMsaaKeys[mode], msaa_level);
+    g.frame_cap[mode] = rex::cvar::GetFlagByName(kFrameCapKeys[mode]) == "30" ? 0 : 1;
+    g.msaa[mode] = IndexOf(kMsaaLevels, rex::cvar::GetFlagByName(kMsaaKeys[mode]));
+  }
   g.language = IndexOf(kLanguages, rex::cvar::GetFlagByName("language"));
   rex::input::SetStateFilter(Filter);
 }
@@ -747,6 +796,7 @@ REX_HOOK_RAW(sub_82416C20) {
 
 REX_HOOK_RAW(sub_825EEEA8) {
   g.base = base;
+  ApplyModeFrameCap();
   Tick(ctx, base);
   __imp__sub_825EEEA8(ctx, base);
 }
