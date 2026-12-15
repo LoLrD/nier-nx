@@ -16,7 +16,8 @@ makes the game's part of the Switch package (its files, its shaders) from it on 
 - Shaders are prepared by the installer, so the game does not stutter the first time it meets one.
 - A Russian translation (the hero is the father, as in the Xbox 360 version) is an option of the installer.
 - Achievements, with the game's pictures and descriptions: hold **L+R and press (−)** to open or close their window.
-- Tested on a Switch OLED in handheld mode. Not tested yet: docked mode, the later parts of the story, the DLC in play.
+- Frame rate cap and anti-aliasing set apart for handheld and docked, in the game's own Options.
+- Tested on a Switch OLED in handheld and docked mode. Not tested yet: the later parts of the story, the DLC in play.
 
 ## Install
 
