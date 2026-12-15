@@ -329,12 +329,36 @@ void CloseIdle() {
   const auto now = std::chrono::steady_clock::now();
   for (auto it = g_decoders.begin(); it != g_decoders.end();) {
     if (now - it->second.used > std::chrono::seconds(15)) {
-      if (it->second.d) nxv_close(it->second.d);
+      if (it->second.d) {
+        nxv_close(it->second.d);
+        REXLOG_INFO("[hevc] {}: the idle decoder closed", it->second.movie->name);
+      }
       it = g_decoders.erase(it);
     } else {
       ++it;
     }
   }
+}
+
+void IdleCloserLoop() {
+  for (;;) {
+    std::this_thread::sleep_for(std::chrono::seconds(5));
+    std::lock_guard<std::mutex> lock(g_mutex);
+    CloseIdle();
+  }
+}
+
+void StartIdleCloser() {
+  static std::once_flag once;
+  std::call_once(once, [] {
+#if REX_PLATFORM_SWITCH
+    static Thread thread;
+    if (R_SUCCEEDED(threadCreate(&thread, [](void*) { IdleCloserLoop(); }, nullptr, nullptr, 256 * 1024, 0x2C, -2)))
+      threadStart(&thread);
+#else
+    std::thread(IdleCloserLoop).detach();
+#endif
+  });
 }
 
 bool DecodeTo(Decoder& dc, uint32_t index, NxvPicture* pic) {
@@ -400,6 +424,7 @@ void ShowHevc(uint8_t* base, uint32_t id, uint32_t index, const Planes& pl, uint
   auto it = g_decoders.find(id);
   if (it == g_decoders.end()) {
     CloseIdle();
+    StartIdleCloser();
     auto movie = rex::filesystem::FindSfdHevcMovie(id);
     if (!movie) {
       if (g_missing.fetch_add(1, std::memory_order_relaxed) < 4)
