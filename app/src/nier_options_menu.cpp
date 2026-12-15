@@ -78,8 +78,10 @@ struct Choice {
   const char* de = nullptr;
 };
 
-const std::vector<Choice> kFrameCaps = {{"30", "30", "30"}, {"Off", "Выкл", "Off"}};
-const std::vector<Choice> kMsaaLevels = {{"1", "Выкл", "Off"}, {"2", "2x", "2x"}, {"4", "4x", "4x"}};
+const std::vector<Choice> kFrameCaps = {{"30", "30", "30", "30", "30"},
+                                        {"Off", "Выкл", "Off", "Sans limite", "Unbegrenzt"}};
+const std::vector<Choice> kMsaaLevels = {{"1", "Выкл", "Off", "Désactivé", "Aus"}, {"2", "2x", "2x", "2x", "2x"},
+                                         {"4", "4x", "4x", "4x", "4x"}};
 const std::vector<Choice> kLanguages = {{"System", "Системный", "System", "Système", "System"},
                                         {"Russian", "Русский", "Russian", "Russe", "Russisch"},
                                         {"English", "Английский", "English", "Anglais", "Englisch"},
@@ -142,7 +144,13 @@ bool Russian() {
   return ru;
 }
 
-std::string T(const char* ru, const char* en) { return Russian() ? ru : en; }
+std::string T(const char* ru, const char* en, const char* fr, const char* de) {
+  if (Russian()) return ru;
+  const uint32_t language = rex::system::EffectiveLanguage();
+  if (language == kXLanguageGerman) return de;
+  if (language == kXLanguageFrench) return fr;
+  return en;
+}
 
 std::string Name(const Choice& c) {
   if (Russian()) return c.ru;
@@ -171,7 +179,10 @@ constexpr const char* kMsaaKeys[2] = {"msaa_level_handheld", "msaa_level_docked"
 
 int Mode() { return renut::gpu::ConsoleDocked() ? 1 : 0; }
 
-std::string ModeName() { return Mode() ? T(" (в доке)", " (Docked)") : T(" (портатив)", " (Handheld)"); }
+std::string ModeName() {
+  return Mode() ? T(" (в доке)", " (Docked)", " (mode TV)", " (TV-Modus)")
+                : T(" (портатив)", " (Handheld)", " (mode portable)", " (Handheld-Modus)");
+}
 
 void ApplyModeFrameCap() {
   static int last = -1;
@@ -250,10 +261,14 @@ std::vector<Row> BuildPage(int page, uint32_t* selected) {
   std::vector<Row> rows;
   if (page == kPageGraphics) {
     Row frame;
-    frame.text = [] { return T("Частота кадров", "Frame Rate") + ModeName(); };
+    frame.text = [] { return T("Частота кадров", "Frame Rate", "Fréquence d'images", "Bildrate") + ModeName(); };
     frame.value = [] { return Name(kFrameCaps[size_t(g.frame_cap[Mode()].load())]); };
     frame.help = T("30 к/с или без ограничения, до частоты экрана. Для портатива и дока отдельно.",
-                   "30 fps, or no limit up to the screen's refresh rate. Set apart for handheld and docked.");
+                   "30 fps, or no limit up to the screen's refresh rate. Set apart for handheld and docked.",
+                   "30 i/s, ou sans limite jusqu'à la fréquence de l'écran. Réglée à part en mode portable et en "
+                   "mode TV.",
+                   "30 fps oder ohne Begrenzung bis zur Bildwiederholrate des Bildschirms. Getrennt für Handheld- "
+                   "und TV-Modus.");
     frame.act = [](int dir) {
       const int mode = Mode();
       const int i = Step(g.frame_cap[mode], dir, kFrameCaps.size());
@@ -264,10 +279,13 @@ std::vector<Row> BuildPage(int page, uint32_t* selected) {
     };
     rows.push_back(std::move(frame));
     Row msaa;
-    msaa.text = [] { return T("Сглаживание", "Anti-Aliasing") + ModeName(); };
+    msaa.text = [] { return T("Сглаживание", "Anti-Aliasing", "Anticrénelage", "Kantenglättung") + ModeName(); };
     msaa.value = [] { return Name(kMsaaLevels[size_t(g.msaa[Mode()].load())]); };
     msaa.help = T("Сглаживает края. 2x и 4x нагружают видеочип. Для портатива и дока отдельно.",
-                  "Smooths edges. 2x and 4x load the GPU. Set apart for handheld and docked.");
+                  "Smooths edges. 2x and 4x load the GPU. Set apart for handheld and docked.",
+                  "Adoucit les contours. 2x et 4x sollicitent le processeur graphique. Réglé à part en mode "
+                  "portable et en mode TV.",
+                  "Glättet Kanten. 2x und 4x belasten die GPU. Getrennt für Handheld- und TV-Modus.");
     msaa.act = [](int dir) {
       const int mode = Mode();
       const int i = Step(g.msaa[mode], dir, kMsaaLevels.size());
@@ -281,9 +299,11 @@ std::vector<Row> BuildPage(int page, uint32_t* selected) {
       if (int(i) == g.language) *selected = uint32_t(i);
       Row row;
       row.text = [i] {
-        return Name(kLanguages[i]) + (int(i) == g.language ? T("  (выбран)", "  (selected)") : std::string());
+        const std::string mark = T("  (выбран)", "  (selected)", "  (sélectionnée)", "  (ausgewählt)");
+        return Name(kLanguages[i]) + (int(i) == g.language ? mark : std::string());
       };
-      row.help = T("Применится после перезапуска игры.", "Takes effect after restarting the game.");
+      row.help = T("Применится после перезапуска игры.", "Takes effect after restarting the game.",
+                   "Prend effet après le redémarrage du jeu.", "Wird nach einem Neustart des Spiels wirksam.");
       row.act = [i](int dir) {
         if (dir != 0) return;
         g.language = int(i);
@@ -741,13 +761,15 @@ REX_HOOK_RAW(sub_823CB8C8) {
       ours = false;
     }
   } else if (id == kGraphicsLabel) {
-    text = T("Графика", "Graphics");
+    text = T("Графика", "Graphics", "Graphismes", "Grafik");
   } else if (id == kGraphicsHelp) {
-    text = T("Частота кадров и сглаживание.", "Frame rate and anti-aliasing.");
+    text = T("Частота кадров и сглаживание.", "Frame rate and anti-aliasing.", "Fréquence d'images et anticrénelage.",
+             "Bildrate und Kantenglättung.");
   } else if (id == kLanguageLabel) {
-    text = T("Язык", "Language");
+    text = T("Язык", "Language", "Langue", "Sprache");
   } else if (id == kLanguageHelp) {
-    text = T("Язык текста игры.", "The language of the game's text.");
+    text = T("Язык текста игры.", "The language of the game's text.", "La langue des textes du jeu.",
+             "Die Sprache der Spieltexte.");
   } else {
     ours = false;
   }
