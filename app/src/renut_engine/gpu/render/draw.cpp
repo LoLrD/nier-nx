@@ -2525,8 +2525,7 @@ bool PageSerialGroupsOn_slow_() {
 // when every card mark of the build also zeroes its group (g_banjo_card_groups, app/src/cpu/banjo_hot_guest.cpp: the
 // generated tree's macros from tools/store_cards.py of 2026-12-09 on; a tree made before marks cards alone).
 #if defined(__SWITCH__)
-extern "C" u8 rex_card_groups[0x4000];
-[[gnu::always_inline]] inline u8 *CardGroupBytes() { return rex_card_groups; }
+[[gnu::always_inline]] inline u8 *CardGroupBytes() { return rex::memory::rex_card_groups; }
 #else
 alignas(64) u8 g_card_groups_host[0x4000];  // never set: CardGroupsOn is false off the Switch
 [[gnu::always_inline]] inline u8 *CardGroupBytes() { return g_card_groups_host; }
@@ -29694,25 +29693,6 @@ void ResolveTargetsLocked(const u32 *targets, u32 flags, const ClearRect *source
   }
   ResolveTargetsLockedImpl(targets, flags, source_rect, dest_texture_va, dest_format, dest_x, dest_y, dest_level,
                            dest_slice, clear_color, clear_depth, clear_stencil);
-}
-
-static void CopyResolveIntoLevelLocked(plume::RenderCommandList *cmd, HostSurface *surface, HostTexture *dest,
-                                       u32 level, const plume::RenderRect &rect, u32 host_x, u32 host_y) {
-  const u32 level_w = std::max(1u, dest->alloc_width >> level);
-  const u32 level_h = std::max(1u, dest->alloc_height >> level);
-  if (host_x >= level_w || host_y >= level_h)
-    return;
-  const plume::RenderBox box(rect.left, rect.top, std::min(rect.right, rect.left + int32_t(level_w - host_x)),
-                             std::min(rect.bottom, rect.top + int32_t(level_h - host_y)));
-  TransitionSurfaceLocked(surface, plume::RenderTextureLayout::COPY_SOURCE);
-  TransitionTextureLocked(dest, plume::RenderTextureLayout::COPY_DEST);
-  cmd->copyTextureRegion(plume::RenderTextureCopyLocation::Subresource(dest->texture.get(), level, 0),
-                         plume::RenderTextureCopyLocation::Subresource(surface->texture.get()), host_x, host_y, 0, &box);
-  if (detail::g_level_resolve_copies++ < 16 || (detail::g_level_resolve_copies & 0xFFF) == 0)
-    RGPU_INFO("[nier] resolve into level {} of {:08X} copied: {}x{} at {},{} of {}x{} (scale {}, the target's {}; "
-              "{} levels; {} so far)", level, dest->guest_va, box.right - box.left, box.bottom - box.top, host_x, host_y,
-              level_w, level_h, dest->scale.code, surface->scale.code, dest->mip_levels,
-              detail::g_level_resolve_copies);
 }
 
 static void ResolveTargetsLockedImpl(const u32 *targets, u32 flags, const ClearRect *source_rect,

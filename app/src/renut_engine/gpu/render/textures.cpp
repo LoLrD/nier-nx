@@ -116,13 +116,6 @@ REXCVAR_DEFINE_BOOL(sd_renut_scale_ratio_keys, true, "Renut",
                     "(its LOD range log2 of the ratio) made at the old one was reused, flickering ground textures in "
                     "Sleeping Dogs. false: the code alone, as before")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
-REXCVAR_DEFINE_BOOL(nier_resolve_dest_levels, true, "NieR/GPU",
-                    "A 2D colour resolve destination whose texture has mipmaps gets the texture's levels, and a "
-                    "resolve into a level lands in that level (NieR's luminance pyramid for the exposure: 512x512, "
-                    "levels 0-8, each drawn from the level above and resolved into its own). false: one level, the "
-                    "resolves into the others dropped, and the draw of each small level read level 0's whole image: "
-                    "the exposure jumped and the scene flickered")
-    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
 namespace renut::gpu {
 

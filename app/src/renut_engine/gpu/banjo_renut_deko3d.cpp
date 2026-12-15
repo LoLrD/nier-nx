@@ -39,6 +39,7 @@
 // warpScratchKB and uamMaxGlslKB (plume_deko3d.h says what each does).
 REXCVAR_DEFINE_STRING(renut_glsl_package, "deko3d_glsl.bin", "Banjo/Renut",
                       "The installed GLSL package, next to the executable unless a full path")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 // Port 591 (Theft4-NX U45, ffaa3ac; plume's Deko3DOptions::compileLendDrawOnly says why).
 REXCVAR_DEFINE_BOOL(banjo_deko3d_compile_lend_draw_only, true, "Banjo/Renut",
                     "deko3d: a blocking shader compile raises the uam thread to the waiting thread's priority only when "

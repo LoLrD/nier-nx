@@ -23,6 +23,10 @@
 
 void BlurSetFrameCapLive(int fps);
 
+namespace blur {
+std::atomic<bool> g_renut_game_menu_open{false};
+}
+
 REX_EXTERN(__imp__sub_82419518);
 REX_EXTERN(__imp__sub_823CB8C8);
 REX_EXTERN(__imp__sub_8241A188);

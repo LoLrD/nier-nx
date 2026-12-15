@@ -88,8 +88,6 @@ class InputSystem : public system::IInputSystem {
 
 /// Create a default InputSystem with SDL + NOP drivers.
 /// In tool mode, only the NOP driver is added.
-void SetStateFilter(std::function<void(uint32_t user_index, X_INPUT_STATE* state)> filter);
-
 std::unique_ptr<InputSystem> CreateDefaultInputSystem(bool tool_mode);
 
 /// Port 631 (nier-nx): an app's filter of the controller state the game reads, called after every successful GetState
