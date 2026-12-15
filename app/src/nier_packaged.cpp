@@ -97,8 +97,10 @@ void ConfigurePaths(rex::PathConfig& paths) {
   if (!g_active) return;
   paths.game_data_root = "romfs:/game_root";
   REXCVAR_SET(vfs_index, false);
-  REXCVAR_SET(renut_glsl_package, std::string("romfs:/deko3d_glsl.bin"));
   struct stat st;
+  const std::string dev_package = std::string(kDataDir) + "/deko3d_glsl_dev.bin";
+  REXCVAR_SET(renut_glsl_package,
+              stat(dev_package.c_str(), &st) == 0 ? dev_package : std::string("romfs:/deko3d_glsl.bin"));
   if (stat("romfs:/dlc", &st) == 0) REXCVAR_SET(renut_dlc_folder, std::string("romfs:/dlc"));
   const std::string package = ReadAll(kMarker);
   const bool reseed = ReadAll(g_anchor) != package;
